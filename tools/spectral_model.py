@@ -22,6 +22,9 @@ CUTOFF_DB = 54.0
 # Stored amplitude a = (step / 255)^2 * wave maximum; accumulators carry three
 # fractional bits above the i16 wave unit.
 STEPS, FRACTION = 255, 3
+# Prepared waves are held at this multiple of the authored amplitude: the twists
+# carry 15/16 and the transform starts two bits up, just inside 16 bits.
+TWIST, SCALE = 15 / 16, 15 / 4
 MEMBERS = [[0, 8, 5, 9, 4], [1, 2, 9, 6, 8], [2, 6, 1, 7, 9], [3, 4, 7, 5, 6], [4, 5, 3, 0, 7],
            [5, 0, 4, 8, 3], [6, 7, 2, 3, 1], [7, 3, 6, 4, 2], [8, 9, 0, 1, 5], [9, 1, 8, 2, 0]]
 SINE = np.rint(32767 * np.sin(2 * np.pi * np.arange(257) / 256)).astype(np.int64)
@@ -87,7 +90,7 @@ def twist_tables(guide):
                 k = 128 - h
                 w = np.exp(2j * np.pi * k / 256)
                 first, second, where = .5 * (np.conj(a) - 1j * w * np.conj(a)), .5 * (a - 1j * np.conj(w) * a), (k, h)
-            table[kind, h] = np.rint(np.array([first.real, first.imag, second.real, second.imag]) * 32767)
+            table[kind, h] = np.rint(np.array([first.real, first.imag, second.real, second.imag]) * 32767 * TWIST)
             bins[h] = [2 * REVERSED[where[0]], 2 * REVERSED[where[1]]]
     return table, bins
 
@@ -128,15 +131,14 @@ class Model:
             spectrum[1:count + 1] += self.steps[where][1:count + 1] ** 2 * gain
         assert spectrum.max() < 2 ** 31
         z = np.zeros(256, dtype=np.int64)
-        shift = 15 + FRACTION
         for h in range(1, 128):
-            a = (int(spectrum[h]) + 32768) >> 16
+            a = (int(spectrum[h]) + (1 << 16)) >> 17
             if not a:
                 continue
             for part in range(2):
                 at = self.bins[h, part]
-                z[at] += (a * self.twist[kind, h, 2 * part] + (1 << (shift - 1))) >> shift
-                z[at + 1] += (a * self.twist[kind, h, 2 * part + 1] + (1 << (shift - 1))) >> shift
+                z[at] += (a * self.twist[kind, h, 2 * part]) >> 15
+                z[at + 1] += (a * self.twist[kind, h, 2 * part + 1]) >> 15
         return inverse(z)
 
 
@@ -158,8 +160,9 @@ def inverse(z):
                     tr, ti = re[b], im[b]
                 else:
                     c, s = SINE[column * step + 64], SINE[column * step]
-                    tr = (re[b] * c - im[b] * s + 16384) >> 15
-                    ti = (re[b] * s + im[b] * c + 16384) >> 15
+                    # Each 16-bit product is truncated on its own, as the device's paired multiply does.
+                    tr = ((re[b] * c) >> 15) - ((im[b] * s) >> 15)
+                    ti = ((im[b] * c) >> 15) + ((re[b] * s) >> 15)
                 re[a], im[a], re[b], im[b] = re[a] + tr, im[a] + ti, re[a] - tr, im[a] - ti
         largest = int(max(largest, np.abs(re).max(), np.abs(im).max()))
         half *= 2

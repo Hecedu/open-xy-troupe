@@ -7,6 +7,7 @@ static void require(bool ok,const char* message){if(!ok){std::fprintf(stderr,"FA
 static unsigned increment(unsigned note){return static_cast<unsigned>(440*std::pow(2.,(static_cast<int>(note)-69)/12.)*4294967296./44100);}
 int main(){
     using namespace troupe;
+    static PreparedCache own;
     static Shared shared={};Voice voices[256]={};
     int p[8]={1073741824,1181116006,2147483647,0},out[64];unsigned pitch[64];
     // Real shared-state path: three tracks of eight sparse voices restart at
@@ -23,7 +24,7 @@ int main(){
             render(voices[id],shared,id+1,out,p,pitch);
             if(state->active==2){
                 require(loop==0,"Repeating bars never prepare their initial waves again");
-                require(state->cursor==(block+1)*64&&state->cursor<=256,"A new note's anchor is published at its fourth callback");
+                require(state->cursor==std::min(256u,(block+1)*cold_cursor)&&block<cold_callbacks,"A new note's anchor is published at its sixth callback");
                 ++cold_blocks;
             }
             if(loop&&block==0){require(state->active==0,"Cached wave is playable immediately");++warm_starts;}
@@ -34,7 +35,7 @@ int main(){
         }
         for(unsigned n=0;n<24;++n){const unsigned id=(n*37+19)%256;destroy(voices[id],shared,id+1);}
     }
-    require(cold_blocks==96&&warm_starts==744,"All cold preparations and repeated starts exercised");
+    require(cold_blocks==144&&warm_starts==744,"All cold preparations and repeated starts exercised");
     // Every character, vowel, Ensemble endpoint and Effort endpoint retains
     // audible upper octaves after the real onset and table preparation.
     for(unsigned type=0;type<10;++type)for(unsigned vowel=0;vowel<5;++vowel)
@@ -44,10 +45,10 @@ int main(){
         p[2]=ensemble?2147483647:0;p[3]=effort?2147483647:0;
         double level[3]={};
         for(unsigned octave=0;octave<3;++octave){
-            RenderVoice state={};begin_sound(state,19);
+            RenderVoice state={};begin_sound(state,19);own=PreparedCache();
             std::fill(pitch,pitch+64,increment(72+octave*12));
             for(unsigned block=0;block<384;++block){
-                render_sound(state,out,p,pitch);
+                render_sound(state,out,p,pitch,own);
                 for(int value:out){
                     require(value>=-805306368&&value<=805306368,"All level/brightness corners retain peak headroom");
                     if(block>=128){const double x=value/2147483648.;level[octave]+=x*x;}

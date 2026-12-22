@@ -43,7 +43,7 @@ def generate():
               f'const opxy::u16 spectral_offset[{model.TABLES}]={{\n{rows(offsets)}}};\n'
               f'const opxy::u16 spectral_gain[{model.TABLES}]={{\n{rows(gain)}}};\n'
               f'const opxy::u8 spectral_count[{model.TABLES}]={{\n{rows(count, 32)}}};\n'
-              f'const opxy::i16 spectral_twist[{model.TYPES}][127][4]={{\n'
+              f'alignas(4) const opxy::i16 spectral_twist[{model.TYPES}][127][4]={{\n'
               + ''.join('{' + ','.join('{' + ','.join(map(str, m.twist[kind, h].tolist())) + '}'
                                        for h in range(1, 128)) + '},\n' for kind in range(model.TYPES))
               + '};\n'

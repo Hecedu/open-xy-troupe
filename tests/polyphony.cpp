@@ -28,7 +28,7 @@ int main(){
             render(voices[ids[n]],shared,owner,out,params,pitch);
             require(state->cursor<=256,"Bounded table cursor");
             if(state->cursor&&state->cursor!=before){
-                require((building&&state->cursor==before+(cold?64:16))||(!building&&state->cursor==(cold?64:16)),"At most 64 cold or 16 morph samples per callback");++built;
+                require((building&&state->cursor==std::min(256u,before+(cold?cold_cursor:morph_cursor)))||(!building&&state->cursor==(cold?cold_cursor:morph_cursor)),"Preparation keeps its fixed windows");++built;
             }
             for(int value:out){require(value>=-805306368&&value<=805306368,"Declared output headroom at all corners");maximum=std::max(maximum,static_cast<unsigned>(std::abs(value)));energy[n]+=static_cast<double>(value)*value;}
         }

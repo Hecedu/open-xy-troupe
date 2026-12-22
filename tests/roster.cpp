@@ -26,12 +26,12 @@ int main() {
         unsigned fingerprint=2166136261u;
         parameters[1]=static_cast<int>((2*slot+1)*2147483647LL/20);
         for(unsigned vowel=0;vowel<5;++vowel)for(unsigned ensemble=0;ensemble<2;++ensemble) {
-            RenderVoice note={};begin_sound(note,7);
+            RenderVoice note={};begin_sound(note,7);static PreparedCache own;own=PreparedCache();
             parameters[0]=static_cast<int>(vowel*2147483647LL/4);
             parameters[2]=ensemble?INT_MAX:0;parameters[3]=INT_MAX/2;
             long long energy=0;
             for(unsigned block=0;block<512;++block) {
-                render_sound(note,output,parameters,pitch);
+                render_sound(note,output,parameters,pitch,own);
                 require(note.cursor<=256,"Character changes retain the bounded morph-table builder");
                 for(int value:output) {
                     require(value>=-805306368&&value<=805306368,"Every character retains declared peak headroom");

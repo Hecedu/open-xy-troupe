@@ -14,7 +14,7 @@ struct Stage{
     void run(opxy::i32* sum){troupe::track_process(state,shared,0,sum,parameters,1);}
 };
 int main(){
-    static_assert(sizeof(troupe::TrackState)==2084,"declared stage size");
+    static_assert(sizeof(troupe::TrackState)==2088,"declared stage size");
     opxy::i32 sum[128],kept[128];unsigned random=1;
     const auto noise=[&](double peak){random=random*1664525u+1013904223u;return static_cast<opxy::i32>((static_cast<double>(random>>8)/8388608.0-1)*peak);};
     {Stage s(0);for(int b=0;b<200;++b){for(int i=0;i<128;++i)kept[i]=sum[i]=noise(2147483000.0);s.run(sum);if(std::memcmp(sum,kept,sizeof sum))fail("zero Cast is not exact");}}
@@ -47,5 +47,15 @@ int main(){
         for(int i=0;i<64;++i){phase+=2*M_PI*220/44100;sum[2*i]=sum[2*i+1]=static_cast<opxy::i32>(4e6*std::sin(phase));}
         s.run(sum);for(int i=0;i<64;++i){const double d=std::fabs(static_cast<double>(sum[2*i])-last);if(d>most)most=d;last=sum[2*i];}}
         const double own=4e6*2*M_PI*220/44100;std::printf("largest step %.2f of the sine's own\n",most/own);if(most>own*2)fail("Cast change clicks");}
-    std::printf("PASS: choir bypass, tail, full-scale limits, level, balance, width, detune and smooth control.\n");
+    // Skipping silence changes nothing: a stage told of no voice against one that always works.
+    unsigned skipped=0;
+    for(unsigned scene=0;scene<60;++scene){Stage s((scene%4)/3.0,scene%8),worked((scene%4)/3.0,scene%8);
+        for(int b=0;b<1200;++b){const int part=b/(20+static_cast<int>(scene))%3;const unsigned voices=part==0;
+            if(b%150==149)s.parameters[2]=worked.parameters[2]=word((b/150)%5/4.0);
+            for(int i=0;i<128;++i)kept[i]=sum[i]=voices?noise(3e8):part==2&&b%7==0&&i==9?3:0;
+            skipped+=!voices&&s.state.quiet>=16;
+            troupe::track_process(s.state,shared,0,sum,s.parameters,voices);troupe::track_process(worked.state,shared,0,kept,worked.parameters,1);
+            if(std::memcmp(sum,kept,sizeof sum)||s.state.mix!=worked.state.mix)fail("skipped silence is not exact");}}
+    if(skipped<10000)fail("silence is never skipped");
+    std::printf("PASS: choir bypass, skipped silence, tail, full-scale limits, level, balance, width, detune and smooth control.\n");
 }

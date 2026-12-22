@@ -58,6 +58,7 @@ def main():
                 'Engine and model prepare identical anchors')
     for key, wave in zip(keys[:200], blends):
         require(np.array_equal(m.wave(*key)[0], wave), 'Engine and model prepare identical blends')
+    waves, blends = waves / model.SCALE, blends / model.SCALE
     lead, full = decibels(waves[0] - m.bank, m.bank), decibels(waves[1] - cast, cast)
     for name, error in (('lead', lead), ('Cast', full)):
         require(np.median(error) < -49 and error.max() < -42,

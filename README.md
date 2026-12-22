@@ -128,10 +128,11 @@ the lead's guide. The engine therefore stores only magnitudes and rebuilds each
 3. Run a 128-point in-place 16-bit inverse transform whose interleaved output
    is the wave.
 
-The work is resumable and budgeted per callback, so a cold note still publishes
-its anchor wave after four callbacks and a morph after sixteen, as before. One
-table oscillator per note then plays the wave exactly as the earlier engine
-did. Prepared waves are cached (64 entries). The engine supports 24 active note
+The work is resumable and shared evenly between callbacks: a note no wave is
+ready for sounds its quiet onset while its anchor wave is prepared over six
+callbacks (9 ms), and a morph takes sixteen. One table oscillator per note then
+plays the wave in place from a shared set of 64, so a wave any note prepared
+starts the next note at once. Audio stays in 32 bits up to the output. The engine supports 24 active note
 states, 256 native voice handles and bounded voice-stealing tails. Audio
 callbacks allocate no memory and perform no I/O, locking or background work.
 
@@ -139,22 +140,23 @@ callbacks allocate no memory and perform no I/O, locking or background work.
 | --- | --- |
 | Harmonic magnitudes | 1,450 spectra, 8-bit square-root steps, −54 dB tail cutoff; 45,658 bytes |
 | Offsets, gains, counts, phase and bin tables | 17,664 bytes |
-| Shared audio state | 75,244 bytes |
-| Choir stage state | 2,084 bytes per instrument track, 16,672 in all |
+| Shared audio state | 51,032 bytes |
+| Choir stage state | 2,088 bytes per instrument track, 16,704 in all |
 | Native voice handle | 16 bytes |
 | Display state | 64 bytes; 216 nodes; no mutable paths |
 
 `spectral_data.h` is generated from the authored banks in `authoring/` by
 `tools/generate_spectral.py`; `tools/spectral_model.py` is a bit-exact integer
 model of the engine used by the checks. Stored spectra reproduce the authored
-waves to −50.6 dB (lead, median) and −52.6 dB (Cast, median).
+waves to −50.8 dB (lead, median) and −53.0 dB (Cast, median).
 
 ### Choir stage
 
 Cast also raises a stereo choir on the track's finished voice sum (`choir.h`, the
 SDK's `trackStage`, SDK 1.24): four copies 7 to 20 ms late, two on each side, each
 drifting in pitch by at most about 13 cents. At zero Cast the sum passes bit for
-bit. The stage runs once per track, whatever number of notes sound. The browser
+bit, and once its line holds only silence it stops working until a voice sounds.
+The stage runs once per track, whatever number of notes sound. The browser
 workbench does not play it; `tests/choir.cpp` checks it on the host. The catalog
 entry lists its CPU cost separately from a voice's.
 

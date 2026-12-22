@@ -4,7 +4,7 @@
 #include "engine.cpp"
 // The spectral preparation: stored data bounds, no 16-bit overflow anywhere
 // in the transform, the same wave under every callback budget, completion
-// inside the four-callback (new note) and sixteen-callback (morph) windows,
+// inside the six-callback (new note) and sixteen-callback (morph) windows,
 // and a frozen fingerprint of every authored anchor.
 static void require(bool ok,const char* message){if(!ok){std::fprintf(stderr,"FAIL: %s\n",message);std::exit(1);}}
 using namespace troupe;
@@ -23,9 +23,9 @@ static void wide_wave(const WaveKey& key,int* z){
     std::fill(z,z+256,0);
     for(unsigned h=0;h<harmonics;++h){
         require(spectrum[h]>=0,"Weighted harmonic sums stay below 2^31");
-        const int a=(spectrum[h]+32768)>>16;
+        const int a=(spectrum[h]+65536)>>17;
         for(unsigned part=0;part<2;++part)for(unsigned axis=0;axis<2;++axis)
-            z[spectral_bin[h][part]+axis]+=(a*spectral_twist[key.type&255][h][part*2+axis]+131072)>>18;
+            z[spectral_bin[h][part]+axis]+=(a*spectral_twist[key.type&255][h][part*2+axis])>>15;
     }
     track(z);
     for(unsigned half=1;half<128;half*=2){
@@ -35,7 +35,7 @@ static void wide_wave(const WaveKey& key,int* z){
             else if(half==2){tr=-b[1];ti=b[0];}
             else{
                 const int c=sine[column*(128/half)+64],s=sine[column*(128/half)];
-                tr=(b[0]*c-b[1]*s+16384)>>15;ti=(b[0]*s+b[1]*c+16384)>>15;
+                tr=(b[0]*c>>15)-(b[1]*s>>15);ti=(b[1]*c>>15)+(b[0]*s>>15);
             }
             const int ar=a[0],ai=a[1];
             a[0]=ar+tr;a[1]=ai+ti;b[0]=ar-tr;b[1]=ai-ti;
@@ -46,26 +46,26 @@ static void wide_wave(const WaveKey& key,int* z){
 static unsigned fingerprint=2166136261u,waves=0,slowest_cold=0,slowest_morph=0;
 static int peak=0;
 static void check(const WaveKey& key,bool anchor,bool hash){
-    static RenderVoice whole,sliced;
+    static RenderVoice whole,sliced;alignas(4) static opxy::i16 table[256],scratch[256];
     int wide[256];
-    build_wave(whole,key,whole.tables[0]);
+    build_wave(whole,key,table);
     wide_wave(key,wide);
     long long sum=0;
     for(unsigned i=0;i<256;++i){
-        require(whole.tables[0][i]==wide[i],"16-bit in-place transform equals the 32-bit reference");
+        require(table[i]==wide[i],"16-bit in-place transform equals the 32-bit reference");
         peak=std::max(peak,std::abs(wide[i]));sum+=wide[i];
         if(hash)fingerprint=(fingerprint^static_cast<unsigned>(wide[i]&65535))*16777619u;
     }
     require(sum>-256&&sum<256,"Prepared waves carry no DC");
     for(unsigned mode=anchor?0:1;mode<2;++mode){
         // Scribble on the scratch table first: nothing may depend on its old contents.
-        for(unsigned i=0;i<256;++i)sliced.tables[1][i]=static_cast<opxy::i16>(i*257);
+        for(unsigned i=0;i<256;++i)scratch[i]=static_cast<opxy::i16>(i*257);
         build_begin(sliced);
         unsigned calls=1;
-        while(!build_step(sliced,key,sliced.tables[1],mode?build_morph_points:build_cold_points)){++calls;require(calls<64,"Preparation terminates");}
-        require(std::equal(whole.tables[0],whole.tables[0]+256,sliced.tables[1]),"Every callback budget prepares the identical wave");
+        while(!build_step(sliced,key,scratch,mode?build_morph(key):build_cold(key))){++calls;require(calls<64,"Preparation terminates");}
+        require(std::equal(table,table+256,scratch),"Every callback budget prepares the identical wave");
         if(mode){slowest_morph=std::max(slowest_morph,calls);require(calls<=16,"Every morph is ready by its sixteenth callback");}
-        else{slowest_cold=std::max(slowest_cold,calls);require(calls<=4,"Every new note's anchor is ready by its fourth callback");}
+        else{slowest_cold=std::max(slowest_cold,calls);require(calls<cold_callbacks,"Every new note's anchor is ready by its sixth callback, the first preparing nothing");}
     }
     ++waves;
 }
@@ -74,6 +74,7 @@ int main(){
     for(unsigned table=0;table<spectral_tables;++table){
         require(spectral_offset[table]==bytes&&spectral_count[table]<=127,"Contiguous harmonic streams of at most 127 harmonics");
         bytes+=spectral_count[table];
+        require(spectral_count[table]<=harmonic_limit[table/5%29]&&(table/5%29==0||harmonic_limit[table/5%29]<=harmonic_limit[table/5%29-1]),"The budget knows the most harmonics of every pitch");
         require(spectral_count[table]>0&&spectral_gain[table]>0,"Every authored anchor has sound");
     }
     require(bytes==sizeof spectral_bytes,"Harmonic data is exactly the sum of its streams");
@@ -97,8 +98,8 @@ int main(){
         const WaveKey key={(b>>15)%10|(((a>>17)%257)<<8),pitch,pitch_mix,vowel,vowel_mix};check(key,false,false);
     }
     require(largest<32768,"Every transform intermediate fits 16 bits");
-    require(peak<=8191,"Prepared waves keep the authored 14-bit peak");
+    require(peak<=30720,"Prepared waves, at 15/4 of their amplitude, keep the authored 14-bit peak");
     std::printf("PASS: %u prepared waves equal their 32-bit reference; largest intermediate %d, peak %d; anchors ready in at most %u callbacks, morphs in %u; anchor fingerprint %08x.\n",
         waves,largest,peak,slowest_cold,slowest_morph,fingerprint);
-    require(fingerprint==0xd3d2bd53u,"Frozen fingerprint of all 2,900 authored anchors (lead and full Cast)");
+    require(fingerprint==0x0b69bb59u,"Frozen fingerprint of all 2,900 authored anchors (lead and full Cast)");
 }

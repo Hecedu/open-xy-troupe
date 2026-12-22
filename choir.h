@@ -1,6 +1,7 @@
 #pragma once
 #include <opxy/audio.hpp>
 #include <opxy/q31.hpp>
+#include <opxy/q15.hpp>
 #include "core.h"
 #include "effort.h"
 #include "sine.h"
@@ -25,7 +26,7 @@ const opxy::i32 choir_slow_depth=60,choir_fast_depth=8;
 inline opxy::i32 choir_sine(opxy::u32 phase){
     const opxy::u32 index=phase>>24;
     const opxy::i32 a=sine[index],b=sine[index+1];
-    return a+(b-a)*static_cast<opxy::i32>((phase>>12)&4095)/4096;
+    return a+((b-a)*static_cast<opxy::i32>((phase>>12)&4095)>>12);
 }
 inline opxy::i32 choir_delay(const TrackState& state,unsigned singer){
     const opxy::i32 slow=choir_sine(state.slow+choir_slow_offset[singer]);
@@ -38,16 +39,16 @@ inline void track_reset(TrackState& state,Shared&,opxy::u32 track){
     state.slow=track*0x1d000000u;state.fast=track*0x35000000u;
     for(unsigned j=0;j<choir_singers;++j)state.delay[j]=choir_delay(state,j);
 }
-// Right shifts of negative values round down on every supported target
-// (spectral.h asserts it); signed divisions would add a correction per sample.
 // A delay moves by under a third of a frame per block, so the whole part of
 // the position advances with the sample except at one frame it repeats or
 // skips. Each stretch between those frames, and the end of the line, reads
-// straight through; only the fraction is worked out per sample.
+// straight through; only the fraction moves, by under 1/180 of a frame a
+// sample, so two samples at a time share one. Singers sum in Q14.
 template<bool First>
 inline void choir_singer(const TrackState& state,opxy::i32* wet,opxy::i32 delay,opxy::i32 step){
     opxy::u32 position=(state.write<<16)-static_cast<opxy::u32>(delay);
     const opxy::u32 advance=65536u-static_cast<opxy::u32>(step);
+    const auto put=[&](opxy::i32 value){if(First)*wet=value;else *wet+=value;++wet;};
     for(unsigned left=opxy::block_frames;left;){
         const opxy::u32 fraction=position&65535u,index=(position>>16)&choir_mask;
         // Samples before the fraction leaves 0..65535: it moves by -step each.
@@ -58,45 +59,67 @@ inline void choir_singer(const TrackState& state,opxy::i32* wet,opxy::i32 delay,
         else if(last>65535)run=(65535u-fraction)/static_cast<opxy::u32>(-step)+1;
         if(choir_frames-index<run)run=choir_frames-index;
         const opxy::i16* at=state.line+index;
-        opxy::i32 a=*at++,part=static_cast<opxy::i32>(fraction);
-        for(unsigned i=run;i;--i){
-            const opxy::i32 b=*at++;
-            const opxy::i32 value=a+(((b-a)*(part>>1))>>15);
-            if(First)*wet=value;else *wet+=value;
-            ++wet;a=b;part-=step;
+        opxy::i32 a=*at++*16384,part=static_cast<opxy::i32>(fraction*32768u);
+        for(unsigned i=run>>1;i;--i){
+            const opxy::i32 b=*at++*16384,c=*at++*16384;
+            put(a+opxy::q31::multiply(b-a,part));
+            put(b+opxy::q31::multiply(c-b,part));
+            a=c;part=static_cast<opxy::i32>(static_cast<opxy::u32>(part)-static_cast<opxy::u32>(step)*65536u);
         }
+        if(run&1)put(a+opxy::q31::multiply(*at*16384-a,part));
         position+=advance*run;left-=run;
     }
 }
-template<bool Settled>
-inline void choir_mix(opxy::Output sum,const opxy::i32* left,const opxy::i32* right,opxy::i32 dry,opxy::i32 dry_step,opxy::i32 wet,opxy::i32 wet_step){
-    // No saturation: the 16-bit line caps the singers at 1/53 of full scale,
-    // less than the direct sound has given up at every Cast.
-    // Gains ramp in Q15 with six more bits, one per sample of the block.
-    opxy::i32 direct=(dry>>6)*65536,singers=wet>>6;
-    for(unsigned i=0;i<opxy::block_frames;++i){
-        if(!Settled){dry+=dry_step;wet+=wet_step;direct=(dry>>6)*65536;singers=wet>>6;}
-        sum[2*i]=opxy::q31::multiply(sum[2*i],direct)+((left[i]*singers)>>5);
-        sum[2*i+1]=opxy::q31::multiply(sum[2*i+1],direct)+((right[i]*singers)>>5);
-    }
+// What the line keeps of a stereo frame. The voices arrive about 48 dB down, so
+// ten bits less still holds eight full voices in 16 bits, 72 dB above the
+// line's own step.
+inline opxy::i32 choir_input(opxy::i32 left,opxy::i32 right){
+    return opxy::q15::saturate(((left>>2)+(right>>2))>>9);
 }
-inline void track_process(TrackState& state,Shared&,opxy::u32,opxy::Output sum,opxy::Parameters parameters,opxy::u32){
-    // The voices arrive about 48 dB down, so ten bits less still holds eight
-    // full voices in 16 bits, 72 dB above the line's own step. Halving both
-    // sides first leaves room to round.
-    opxy::i16* const line=state.line+state.write;
+// Writes the block to the line and mixes the singers into it, along the gains'
+// ramps. No saturation: the 16-bit line caps the singers at 1/53 of full
+// scale, less than the direct sound has given up at every Cast. Returns zero
+// if the line took only silence.
+inline opxy::i32 choir_mix(opxy::Output sum,opxy::i16* line,const opxy::i32* left,const opxy::i32* right,opxy::i32 dry,opxy::i32 dry_step,opxy::i32 wet,opxy::i32 wet_step){
+    opxy::i32 written=0;
     for(unsigned i=0;i<opxy::block_frames;++i){
-        const opxy::i32 value=((sum[2*i]>>2)+(sum[2*i+1]>>2)+256)>>9;
-        line[i]=static_cast<opxy::i16>(value>32767?32767:value<-32768?-32768:value);
+        const opxy::i32 l=sum[0],r=sum[1];
+        const opxy::i32 value=choir_input(l,r);
+        written|=value;*line++=static_cast<opxy::i16>(value);
+        dry+=dry_step;wet+=wet_step;
+        *sum++=opxy::q31::multiply(l,dry)+opxy::q31::multiply(*left++,wet);
+        *sum++=opxy::q31::multiply(r,dry)+opxy::q31::multiply(*right++,wet);
     }
-    // One sample past the end repeats the first, so a reader never wraps between two.
-    state.line[choir_frames]=state.line[0];
-    const opxy::i32 before=state.mix,goal=effort_value(parameters[2]);
-    opxy::i32 move=(goal-before)/16;
-    if(!move&&goal!=before)move=goal>before?1:-1;
-    const opxy::i32 mix=before+move;
+    return written;
+}
+// Cast glides a sixteenth of the way per block, and always arrives.
+inline opxy::i32 choir_step(opxy::i32 mix,opxy::i32 goal){
+    const opxy::i32 move=(goal-mix)/16;
+    return mix+(move?move:goal>mix?1:goal<mix?-1:0);
+}
+inline void track_process(TrackState& state,Shared&,opxy::u32,opxy::Output sum,opxy::Parameters parameters,opxy::u32 voices){
+    // Without a voice, and with nothing but silence left in the line, the
+    // singers have nothing to repeat: only time moves on.
+    if(!voices&&state.quiet>=choir_frames/opxy::block_frames){
+        opxy::i32 heard=0;
+        for(unsigned i=0;i<2*opxy::block_frames;++i)heard|=sum[i];
+        if(!heard){
+            const opxy::i32 mix=choir_step(state.mix,effort_value(parameters[2]));
+            state.slow+=choir_slow_rate;state.fast+=choir_fast_rate;
+            state.mix=mix;
+            state.write=(state.write+opxy::block_frames)&choir_mask;
+            state.quiet=choir_frames/opxy::block_frames+1; // The delays are out of date.
+            return;
+        }
+    }
+    if(state.quiet>choir_frames/opxy::block_frames)for(unsigned j=0;j<choir_singers;++j)state.delay[j]=choir_delay(state,j);
+    const opxy::i32 before=state.mix,mix=choir_step(before,effort_value(parameters[2]));
     state.slow+=choir_slow_rate;state.fast+=choir_fast_rate;
+    opxy::i32 written=0;
+    opxy::i16* const line=state.line+state.write;
     if(before||mix){
+        // Every delay is longer than a block, so the singers never need the
+        // samples this block is about to write.
         opxy::i32 wet[2][opxy::block_frames];
         for(unsigned j=0;j<choir_singers;++j){
             const opxy::i32 delay=choir_delay(state,j);
@@ -105,12 +128,22 @@ inline void track_process(TrackState& state,Shared&,opxy::u32,opxy::Output sum,o
             state.delay[j]=delay;
         }
         // Near-constant power: direct 1 to 0.58, each singer 0 to 0.6.
-        const auto dry_at=[](opxy::i32 m){return 32767-m*13763/32768;};
-        const auto wet_at=[](opxy::i32 m){return m*(65536-m)/32768*19661/32768;};
+        const auto dry_at=[](opxy::i32 m){return (32767-m*13763/32768)*65536;};
+        const auto wet_at=[](opxy::i32 m){return m*(65536-m)/32768*19661/32768*4096;};
         const opxy::i32 dry=dry_at(before),level=wet_at(before);
-        if(before==mix)choir_mix<true>(sum,wet[0],wet[1],dry*64,0,level*64,0);
-        else choir_mix<false>(sum,wet[0],wet[1],dry*64,dry_at(mix)-dry,level*64,wet_at(mix)-level);
-    }else for(unsigned j=0;j<choir_singers;++j)state.delay[j]=choir_delay(state,j);
+        written=choir_mix(sum,line,wet[0],wet[1],dry,(dry_at(mix)-dry)/64,level,(wet_at(mix)-level)/64);
+    }else{
+        for(unsigned j=0;j<choir_singers;++j)state.delay[j]=choir_delay(state,j);
+        for(unsigned i=0;i<opxy::block_frames;++i){
+            const opxy::i32 value=choir_input(sum[2*i],sum[2*i+1]);
+            written|=value;line[i]=static_cast<opxy::i16>(value);
+        }
+    }
+    // One sample past the end repeats the first, so a reader never wraps between two.
+    state.line[choir_frames]=state.line[0];
+    if(written)state.quiet=0;
+    else if(state.quiet<choir_frames/opxy::block_frames)++state.quiet;
+    else state.quiet=choir_frames/opxy::block_frames;
     state.mix=mix;
     state.write=(state.write+opxy::block_frames)&choir_mask;
 }
