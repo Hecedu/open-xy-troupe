@@ -7,39 +7,57 @@ not allocate, block, log, perform I/O or call graphics. Propose missing SDK
 interfaces in a separate SDK pull request against `staging`.
 
 Use the commands in README.md to run the SDK machine checks and
-`OPEN_XY_SDK=../open-xy python tests/check.py`. `tests/source_contract.json` binds
-the current machine's metadata and assets. The reference C++ tests retain
-frozen audio, render-state and display fingerprints from the approved source;
-changing expectations requires an intentional behavior change and independent
-review. The historical hardware reference remains immutable outside this
-repository.
+`OPEN_XY_SDK=../open-xy python tests/check.py`. That script regenerates
+`spectral_data.h` and requires an exact match, compares the engine's integer
+model with the authored banks (`tests/fidelity.py`), checks the roster and
+artwork, and runs the wave-building, polyphony, handoff and cache tests under
+the address and undefined-behavior sanitizers. `tests/spectral.cpp` holds a
+frozen fingerprint of every rebuilt wave and checks that each build fits its
+callback budget and 16-bit range; changing it requires an intentional sound
+change and a new comparison with `tools/evaluate.py`.
 
-The generators use NumPy 2.3.5. In a disposable source copy, run:
+`tests/carousel.cpp` checks the display: with the carousel at rest every frame
+equals the preceding five-figure arc (`tests/arc_reference.h`, kept verbatim),
+every turn ends with the selected voice between its Cast companions, the
+motion is continuous, bounded in time and independent of the frame rate, and
+the five spotlights never move: at rest the centre is lit and the others follow
+Cast. While figures travel the lights are off, and a moving frame may redraw at
+most twenty parts, because redraw is what limits the frame rate on the device.
+`authoring/draw_characters.py` draws the ten characters and their shared face
+from straight edges, circles and arcs and writes them into `panel_templates.json`.
+`generate_panel.py` then composes the stage, joining each figure's closed strokes
+into one filled outline. `tests/roster.py` checks that both regenerate exactly, that
+every figure stands on the same ground line, and that the artwork stays within
+its point budget and the SDK's 128 KiB limit.
+
+The SDK reads every `.cpp` and `.h` under this folder, including `tools/` and
+`tests/`, so none of them may contain conditional compilation.
+
+`authoring/` holds the spectral sources, the bank generators and the banks they
+produce. The engine does not include the banks; they are the source that
+`spectral_data.h` is derived from and the reference the fidelity check uses.
+The generators use NumPy 2.3.5 and write beside themselves. In a disposable
+source copy, run:
 
 ```sh
-python generate_characters.py
-python generate_bank.py
-python pack_bank.py
+python authoring/generate_characters.py
+python authoring/generate_bank.py
+python authoring/pack_bank.py
+python authoring/generate_cast.py
+python authoring/draw_characters.py
 python generate_panel.py
-python generate_cast.py
+python tools/generate_spectral.py
 ```
 
-`tests/bank_quality.py`, `tests/packing.py` and `tests/roster.py` independently
-check spectral identity, exact sample decoding, data regeneration and artwork.
-Voice-authoring float64 intermediates allow at most 32 machine epsilons of
-relative roundoff across math libraries; phases, stored-source hashes and every
-regenerated integer waveform sample remain exact.
-`author_predictors.py` is an optional offline authoring tool; normal regeneration
-uses the committed integer coefficients in `predictors.json`.
+`generate_cast.py` writes `cast_members.h` into `authoring/`; copy it to the
+root if the roster changes. Voice-authoring float64 intermediates allow at most
+32 machine epsilons of relative roundoff across math libraries.
+`author_predictors.py` is an optional offline authoring tool.
 
-The frozen fixture bindings recover the exact historical source bytes after
-undoing only the `troupe` namespace rename. Label-only generator and comment
-changes retain their original source hashes and independently checked algorithm
-fingerprints in `tests/cleanup_reference.json`. Its definition uses numbered
-labels and records the hash of the original historical record. Keep the frozen
-bindings and audio/display golden values unchanged. `tests/cleanup_exact.cpp`
-compares 87,130,112 output samples, 4,454,400 prepared samples and 8,192 display frames against the preceding
-Cast renderer. Historical Ensemble workloads remain in `tests/legacy/`.
+`baseline_tests/` preserves the earlier engine's exact-bank tests, frozen
+fixtures and golden values unchanged. They describe the bank engine, do not
+build against this one, and are not run by `tests/check.py` or the SDK. Keep
+them as the record of the earlier behavior.
 
 Before publishing source, audit the staged tree and complete Git history for
 private firmware, archives, executable payloads, credentials and device records.
@@ -52,9 +70,7 @@ Voice reselected by name for the current ten-character ordering. Troupe's ID is
 `troupe`; old `recital`/`choir` project mappings do not migrate automatically.
 Do not replace an existing Recital or Choir layout entry silently.
 
-Pin the compatible SDK revision in CI for each release. Native runtime behavior
-must include the separate SDK display-activation reset change described in the
-README. Before tagging a new revision for catalog publication, collect hardware
+Pin the compatible SDK revision in CI for each release. Before tagging a new revision for catalog publication, collect hardware
 CPU measurements for that exact committed source. Do not publish private raw
 captures, device metadata, firmware or firmware-containing packages. Hardware
 installation and diagnostics require explicit authorization.

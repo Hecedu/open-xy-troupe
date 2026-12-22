@@ -6,9 +6,8 @@ on:
 permissions:
   contents: read
 env:
-  # Public OS 1.2.1 staging plus the separate preview-memory and display-reset
-  # PRs (#138 and #139). No local SDK modifications or memory overrides.
-  OPEN_XY_REF: 153c826218affa021c34cc00603b5e887362b45d
+  # Public Open-XY staging, SDK API 1.47.
+  OPEN_XY_REF: e7097bbcaa525cb4422cd9380c1b9857d55a7843
 jobs:
   machine:
     runs-on: ubuntu-latest
@@ -18,7 +17,7 @@ jobs:
           path: machine
       - uses: actions/checkout@v4
         with:
-          repository: Hecedu/open-xy
+          repository: etcetc000/open-xy
           ref: ${{ env.OPEN_XY_REF }}
           path: open-xy
       - uses: actions/setup-python@v5
@@ -46,7 +45,7 @@ jobs:
           path: machine
       - uses: actions/checkout@v4
         with:
-          repository: Hecedu/open-xy
+          repository: etcetc000/open-xy
           ref: ${{ env.OPEN_XY_REF }}
           path: open-xy
       - uses: actions/setup-python@v5
