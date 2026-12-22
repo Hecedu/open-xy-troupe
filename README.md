@@ -64,9 +64,9 @@ wider than before, because of the choir.
 
 | | 1.0.1 | 1.1.0 |
 | --- | --- | --- |
-| Troupe on the SDK memory meter | 973.9 KiB | 191.4 KiB |
+| Troupe on the SDK memory meter | 973.9 KiB | 192.8 KiB |
 | Stored voice data | 876,912 bytes | 63,322 bytes |
-| Shared audio state | 82,448 bytes | 75,052 bytes |
+| Shared audio state | 82,448 bytes | 75,244 bytes |
 
 The voices themselves sound nearly identical. Before the choir, over 80 held notes
 (ten voices, four octaves, with and without Cast), the output differs from 1.0.1 by −52.1 dB (median) and −47.5 dB (worst),
@@ -139,7 +139,7 @@ callbacks allocate no memory and perform no I/O, locking or background work.
 | --- | --- |
 | Harmonic magnitudes | 1,450 spectra, 8-bit square-root steps, −54 dB tail cutoff; 45,658 bytes |
 | Offsets, gains, counts, phase and bin tables | 17,664 bytes |
-| Shared audio state | 75,052 bytes |
+| Shared audio state | 75,244 bytes |
 | Choir stage state | 2,084 bytes per instrument track, 16,672 in all |
 | Native voice handle | 16 bytes |
 | Display state | 64 bytes; 216 nodes; no mutable paths |

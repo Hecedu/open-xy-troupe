@@ -7,7 +7,7 @@ const unsigned max_singers=1, active_notes=24;
 // No pointers in persistent state: identical layout in native and browser builds.
 struct WaveKey { opxy::u32 type, pitch, pitch_mix, vowel, vowel_mix; };
 struct RenderVoice {
-    opxy::i16 tables[2][256];
+    opxy::i16 tables[2][258]; // One repeated sample and one of padding.
     // Weighted harmonic sums of the wave being prepared; see spectral.h.
     opxy::i32 spectrum[128];
     WaveKey current, target;

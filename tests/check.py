@@ -11,7 +11,7 @@ subprocess.run([sys.executable, str(TESTS.parent / 'tools/generate_spectral.py')
 for name in ('fidelity', 'roster'):
     print('Checking ' + name, flush=True)
     subprocess.run([sys.executable, str(TESTS / (name + '.py'))], check=True)
-for name in ('spectral', 'polyphony', 'handoffs', 'prepared_cache', 'choir', 'carousel'):
+for name in ('spectral', 'polyphony', 'handoffs', 'prepared_cache', 'choir', 'unchanged', 'carousel'):
     print('Checking ' + name + ' under ASan/UBSan', flush=True)
     run_cpp(name, sanitize=True)
 print('PASS: Troupe spectral data, sound fidelity, roster, artwork and sanitized render and carousel checks.')

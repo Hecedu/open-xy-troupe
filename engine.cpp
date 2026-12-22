@@ -8,7 +8,11 @@ using opxy::u32;
 using opxy::i32;
 inline i32 bound(i32 x,i32 lo,i32 hi){return x<lo?lo:x>hi?hi:x;}
 inline u32 random_word(u32& x){x^=x<<13;x^=x>>17;x^=x<<5;return x;}
-inline i32 blend15(i32 a,i32 b,i32 t){return a+(b-a)*t/32768;}
+// Signed division by 2^Bits, rounded toward zero as `/` does, without the
+// sign branch the device compiler emits: audio signs defeat its prediction.
+template<unsigned Bits>
+inline i32 part(i32 value){return (value+static_cast<i32>(static_cast<u32>(value>>31)>>(32-Bits)))>>Bits;}
+inline i32 blend15(i32 a,i32 b,i32 t){return a+part<15>((b-a)*t);}
 inline bool same_key(const WaveKey& a,const WaveKey& b){return a.type==b.type&&a.pitch==b.pitch&&a.pitch_mix==b.pitch_mix&&a.vowel==b.vowel&&a.vowel_mix==b.vowel_mix;}
 // Shape the path between authored vowels at block rate. This convex mapping
 // preserves all five anchors and the phase-coherent bank's peak/DC bounds.
@@ -54,22 +58,52 @@ inline void begin_sound(RenderVoice& state,u32 owner){
 }
 inline i32 sample(const opxy::i16* table,u32 phase){
     const u32 index=phase>>24;
-    const i32 a=table[index],b=table[(index+1)&255];
-    return a+(b-a)*static_cast<i32>((phase>>16)&255)/256;
+    // Every table repeats its first sample after its last.
+    const i32 a=table[index],b=table[index+1];
+    return a+part<8>((b-a)*static_cast<i32>((phase>>16)&255));
 }
-// Identical steady-table oscillator with block choices specialized once.
-template<bool Unity>
-inline void steady_oscillator(i32* mixed, const opxy::i16* table, u32& phase,
-                              i32 gain, i32 gain_step, i32 offset,
-                              i32 offset_step, opxy::Pitch pitch) {
-    for (unsigned i=0; i<64; ++i) {
-        gain += gain_step;
-        const i32 value = sample(table, phase);
-        const i32 contribution = Unity ? value : value*gain/32768;
-        offset += offset_step;
-        phase += pitch[i] + static_cast<u32>(offset);
-        mixed[i] = pitch[i]>bank_pitch[28] ? sample(sine, phase)/4 : contribution;
+// True when every sample's pitch is above silence and within the tables, as
+// in all but extreme blocks: the loops then need no check of their own.
+inline bool ordinary_pitch(opxy::Pitch pitch){
+    const i32 top=static_cast<i32>(bank_pitch[28]);
+    i32 outside=0;
+    for(unsigned i=0;i<64;++i){
+        const i32 value=static_cast<i32>(pitch[i]);
+        outside|=(value-1)|(top-value);
     }
+    return outside>=0;
+}
+// The common block: a finished wave under an ordinary pitch, at full gain
+// but for a note's first block.
+template<bool Unity>
+inline void steady_oscillator(i32* mixed,const opxy::i16* table,u32& phase,i32 gain,i32 gain_step,i32 offset,i32 offset_step,opxy::Pitch pitch){
+    u32 at=phase;
+    for(unsigned i=0;i<64;++i){
+        i32 value=sample(table,at);
+        if(!Unity){gain+=gain_step;value=part<15>(value*gain);}
+        offset+=offset_step;
+        at+=pitch[i]+static_cast<u32>(offset);
+        mixed[i]=value;
+    }
+    phase=at;
+}
+// A morph at full gain under an ordinary pitch.
+inline void fading_oscillator(i32* mixed,const opxy::i16* from,const opxy::i16* to,u32& phase,i32 offset,i32 offset_step,opxy::Pitch pitch,u32 fade){
+    u32 at=phase;
+    i32 amount=static_cast<i32>(fade)*256;
+    for(unsigned i=0;i<64;++i){
+        const u32 index=at>>24;
+        const i32 fraction=static_cast<i32>((at>>16)&255);
+        const opxy::i16* const old=from+index;
+        const opxy::i16* const next=to+index;
+        const i32 a=old[0]+part<8>((old[1]-old[0])*fraction);
+        const i32 b=next[0]+part<8>((next[1]-next[0])*fraction);
+        mixed[i]=blend15(a,b,amount);
+        amount+=256;
+        offset+=offset_step;
+        at+=pitch[i]+static_cast<u32>(offset);
+    }
+    phase=at;
 }
 inline bool cached_prepared(PreparedCache* cache,const WaveKey& key,opxy::i16* output){
     if(!cache)return false;
@@ -91,9 +125,19 @@ inline void remember_prepared(PreparedCache* cache,const WaveKey& key,const opxy
 // range. Its positive reciprocal product fits i32. The pinned native compiler
 // otherwise calls software division for every cold-start oscillator sample.
 inline i32 quiet_fundamental(i32 value){
-    const i32 magnitude=value<0?-value:value;
-    const i32 tenth=(magnitude*26215)/262144;
-    return value<0?-tenth:tenth;
+    return part<18>(value*26215);
+}
+// A new note's first callbacks, before its anchor wave is ready. The division
+// by ten also covers the gain ramp: a full gain leaves the value as it is.
+inline void quiet_oscillator(i32* mixed,u32& phase,i32 gain,i32 gain_step,i32 offset,i32 offset_step,opxy::Pitch pitch){
+    u32 at=phase;
+    for(unsigned i=0;i<64;++i){
+        gain+=gain_step;
+        mixed[i]=part<15>(quiet_fundamental(sample(sine,at))*gain);
+        offset+=offset_step;
+        at+=pitch[i]+static_cast<u32>(offset);
+    }
+    phase=at;
 }
 // Preserve the approved linear crossfade, quiet startup and upper fallback.
 inline void transition_oscillator(i32* mixed,const opxy::i16* from,const opxy::i16* to,u32& phase,
@@ -103,12 +147,14 @@ inline void transition_oscillator(i32* mixed,const opxy::i16* from,const opxy::i
         gain+=gain_step;
         i32 value=from?sample(from,phase):quiet_fundamental(sample(sine,phase));
         if(fading)value=blend15(value,sample(to,phase),static_cast<i32>(fade+i)*256);
-        const i32 contribution=unity?value:value*gain/32768;
+        const i32 contribution=unity?value:part<15>(value*gain);
         offset+=offset_step;
         phase+=pitch[i]+static_cast<u32>(offset);
         mixed[i]=pitch[i]>bank_pitch[28]?sample(sine,phase)/4:contribution;
     }
 }
+// The oscillators read one sample past a wave's end; it repeats the first.
+inline void close_table(opxy::i16* table){table[256]=table[0];}
 // A new note starts from its nearest lower lead anchor, exactly as the bank
 // renderer did: at once when that wave was heard before, otherwise after a
 // quiet fundamental carries the onset for the four callbacks its preparation
@@ -120,7 +166,7 @@ inline void update_table(RenderVoice& state,const WaveKey& wanted,PreparedCache*
     if(!state.initialized){
         state.current=wanted;state.current.type&=255;state.current.pitch_mix=state.current.vowel_mix=0;
         state.initialized=1;
-        if(cached_prepared(prepared,state.current,state.tables[0]))state.active=0;
+        if(cached_prepared(prepared,state.current,state.tables[0])){close_table(state.tables[0]);state.active=0;}
         else{
             state.target=state.current;state.cursor=0;state.building=1;state.active=2;state.cached_build=0;
             build_begin(state);
@@ -140,7 +186,7 @@ inline void update_table(RenderVoice& state,const WaveKey& wanted,PreparedCache*
             remember_prepared(prepared,state.target,state.tables[destination]);
         }
         if(state.cursor<256)state.cursor+=cold?64:16;
-        if(state.cached_build&&state.cursor==256){state.building=0;state.fade=1;}
+        if(state.cached_build&&state.cursor==256){close_table(state.tables[destination]);state.building=0;state.fade=1;}
     }
 }
 inline i32 attack_curve(u32 phase){
@@ -184,25 +230,26 @@ inline i32 update_expression(RenderVoice& state,const CharacterExpression& chara
 // Completed onsets and unchanged output level are common in release tails.
 // Select that exact identity case once per block, keeping its sample loop
 // free of redundant envelope products and volume-ramp arithmetic.
-template<bool Settled>
+template<bool Settled,bool Ordinary>
 inline void output_pass(RenderVoice& state,opxy::Output output,opxy::Pitch pitch,const i32* mixed,i32 brightness,i32 air,
                         i32 volume_start,i32 volume_goal,i32 onset,i32 onset_step,i32 breath_onset,i32 breath_step){
     u32 random=state.random;
     i32 air_low=state.air_low,air_floor=state.air_floor,lowpass=state.lowpass;
-    i32 volume_numerator=0;
     const i32 volume_delta=volume_goal-volume_start;
+    // The ramp's sign is fixed for the block, so its rounding toward zero is too.
+    i32 volume_numerator=volume_start*64+(volume_delta<0?63:0);
     for(unsigned i=0;i<64;++i){
         if(!Settled){volume_numerator+=volume_delta;onset+=onset_step;breath_onset+=breath_step;}
-        const i32 volume=Settled?volume_start:volume_start+volume_numerator/64;
+        const i32 volume=Settled?volume_start:volume_numerator>>6;
         const i32 white=(static_cast<i32>(random_word(random)&255)-128)*64;
-        air_low+=(white-air_low)/2;
-        air_floor+=(air_low-air_floor)/8;
-        const i32 noise=(air_low-air_floor)*air/8192;
-        lowpass+=(mixed[i]-lowpass)*brightness/32768;
-        const i32 voiced=Settled?lowpass:lowpass*onset/32768;
-        const i32 aspiration=Settled?noise:noise*breath_onset/32768;
-        const i32 value=(voiced+aspiration)*volume/32768;
-        output[i]=(!pitch[i]||pitch[i]>=0x7c000000u)?0:bound(value,-12288,12288)*65536;
+        air_low+=part<1>(white-air_low);
+        air_floor+=part<3>(air_low-air_floor);
+        const i32 noise=part<13>((air_low-air_floor)*air);
+        lowpass+=part<15>((mixed[i]-lowpass)*brightness);
+        const i32 voiced=Settled?lowpass:part<15>(lowpass*onset);
+        const i32 aspiration=Settled?noise:part<15>(noise*breath_onset);
+        const i32 value=part<15>((voiced+aspiration)*volume);
+        output[i]=!Ordinary&&(!pitch[i]||pitch[i]>=0x7c000000u)?0:bound(value,-12288,12288)*65536;
     }
     state.random=random;state.air_low=air_low;state.air_floor=air_floor;state.lowpass=lowpass;
 }
@@ -246,14 +293,20 @@ inline void render_sound(RenderVoice& state,opxy::Output output,opxy::Parameters
     i32 mixed[64];
     u32 phase=state.phase[0];
     const bool unity=gain==32768&&gain_step==0;
-    if(from&&!fading){
+    const bool ordinary=ordinary_pitch(pitch);
+    if(ordinary&&from&&!fading){
         if(unity)steady_oscillator<true>(mixed,from,phase,gain,gain_step,offset,offset_step,pitch);
         else steady_oscillator<false>(mixed,from,phase,gain,gain_step,offset,offset_step,pitch);
-    }else transition_oscillator(mixed,from,to,phase,gain,gain_step,offset,offset_step,pitch,fading,state.fade,unity);
+    }else if(ordinary&&from&&unity)fading_oscillator(mixed,from,to,phase,offset,offset_step,pitch,state.fade);
+    else if(ordinary&&!from&&!fading)quiet_oscillator(mixed,phase,gain,gain_step,offset,offset_step,pitch);
+    else transition_oscillator(mixed,from,to,phase,gain,gain_step,offset,offset_step,pitch,fading,state.fade,unity);
     state.phase[0]=phase;
-    if(state.attack_phase==32768&&volume_start==volume_goal)
-        output_pass<true>(state,output,pitch,mixed,brightness,air,volume_start,volume_goal,onset,onset_step,breath_onset,breath_step);
-    else output_pass<false>(state,output,pitch,mixed,brightness,air,volume_start,volume_goal,onset,onset_step,breath_onset,breath_step);
+    const bool settled=state.attack_phase==32768&&volume_start==volume_goal;
+    if(settled&&ordinary)
+        output_pass<true,true>(state,output,pitch,mixed,brightness,air,volume_start,volume_goal,onset,onset_step,breath_onset,breath_step);
+    else if(ordinary)
+        output_pass<false,true>(state,output,pitch,mixed,brightness,air,volume_start,volume_goal,onset,onset_step,breath_onset,breath_step);
+    else output_pass<false,false>(state,output,pitch,mixed,brightness,air,volume_start,volume_goal,onset,onset_step,breath_onset,breath_step);
     state.attack_phase=next_attack;
     if(state.age<0x7fffffbfu)state.age+=64;
     state.pitch_offset[0]=offset_goal;state.gains[0]=32768;

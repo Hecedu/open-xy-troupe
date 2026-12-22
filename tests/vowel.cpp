@@ -4,7 +4,7 @@
 #include "engine.cpp"
 static void require(bool ok,const char* message){if(!ok){std::fprintf(stderr,"FAIL: %s\n",message);std::exit(1);}}
 static_assert(troupe::active_notes==24,"Retain the 24-note renderer");
-static_assert(sizeof(troupe::RenderVoice)==1700&&sizeof(troupe::Shared)==75052,"Two tables and one harmonic accumulator per note plus the fixed prepared cache");
+static_assert(sizeof(troupe::RenderVoice)==1708&&sizeof(troupe::Shared)==75244,"Two tables and one harmonic accumulator per note plus the fixed prepared cache");
 int main(){
     using namespace troupe;
     int previous=-1;
