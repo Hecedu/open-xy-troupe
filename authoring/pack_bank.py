@@ -165,7 +165,7 @@ def decode(descriptors, words, table, sample):
 
 def header(descriptors, words):
     def array(name, values):
-        return f'const opxy::u32 {name}[{len(values)}]={{\n' + ''.join(
+        return f'OPXY_FILE_BANK_WORDS({name}, {len(values)})={{\n' + ''.join(
             ','.join(f'0x{value:08x}u' for value in values[start:start + 12]) + ',\n'
             for start in range(0, len(values), 12)) + '};\n'
     zeros = [4 if not value else (value & -value).bit_length() - 1 for value in range(16)]

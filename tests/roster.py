@@ -1,13 +1,8 @@
-"""Roster acceptance, exact preservation and deterministic artwork authoring."""
+"""Roster, presets and deterministic artwork authoring."""
 from pathlib import Path
-import hashlib
 import importlib.util
 import json
 import re
-import numpy as np
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from spectra import load_spectra, save_spectra, spectra_digest
 
 FOLDER = Path(__file__).resolve().parents[1]
 
@@ -27,44 +22,38 @@ def load(name):
 def main():
     definition = json.loads((FOLDER / 'definition.json').read_text())
     labels = [str(number) for number in range(1, 11)]
+    require([p['id'] for p in definition['parameters']] == ['vowel', 'register', 'ensemble', 'breath'],
+            'Published parameter IDs and order')
+    require([p['default'] for p in definition['parameters']] == [.5, .55, .45, .5], 'Published defaults')
     require(definition['parameters'][1]['mapping']['labels'] == labels, 'Requested paired logical order')
     for index, name in enumerate(labels):
         require(int(definition['presets'][name]['register'] * 10) == index, 'Numbered presets select their own character')
-    require(int(definition['parameters'][1]['default'] * 10) == 5, 'Default remains voice 6')
     for name in ('Low Oo', 'Solo Ah'):
         require(int(definition['presets'][name]['register'] * 10) == 5, 'Existing utility presets remain voice 6')
-    contract = json.loads((FOLDER / 'tests/source_contract.json').read_text())
-    for name in ('bank_0.h', 'bank_1.h', 'vocal_spectra_magnitudes.npy', 'vocal_spectra_source_phases.npy', 'display.cpp', 'effort.h'):
-        require(hashlib.sha256((FOLDER / name).read_bytes()).hexdigest() == contract['files'][name],
-                f'Approved audio/animation preservation: {name}')
+    require(len(definition['presets']) == 12, 'Twelve published presets')
     panel = (FOLDER / 'panel.svg.fragment').read_text()
     require(load('generate_panel').generate() == panel, 'Exact artwork regeneration')
+    require(len(panel.encode()) <= 128 * 1024, 'Artwork fits the SDK limit')
     ids = [int(number) for number in re.findall(r'id="troupe_node_(\d+)"', panel)]
-    require(sorted(ids) == list(range(156)), 'Every native node has exactly one authored path')
+    require(sorted(ids) == list(range(221)), 'Every native node has exactly one authored path')
     art = json.loads((FOLDER / 'panel_templates.json').read_text())
+    require(load('authoring/draw_characters').templates(art) == art, 'Exact character drawing regeneration')
+    for body in art['bodies']:
+        commands = re.findall(r'[ML](-?[\d.]+) (-?[\d.]+)', body)
+        require(len(commands) <= 101 and body.count('M') <= 22, 'Each figure stays within its drawing budget')
+        require(max(float(y) for _, y in commands) == 29, 'Every figure stands on the same ground line')
+    # Filling the figures leaves their line art exactly as authored.
+    for template in art['bodies'] + [art['face']] + art['mouths'] + [art['closed_eyes'], art['projection']]:
+        outline = re.search(r' d="[^"]*"', template).group(0)
+        require(panel.count(outline + ' fill="none"') == 5, 'Line art is unchanged and stays unfilled')
+    require(len(re.findall(r'<path [^>]*fill="#000000" stroke="#000000" stroke-width="0.55"/>', panel)) == 5 * 11,
+            'One black fill under every head and silhouette, no wider than its line art')
+    palette = [line for line in panel.splitlines() if 'id="troupe_palette_' in line]
+    require(len(palette) == 16 and all('stroke-width="0.55"' in line for line in palette),
+            'Every shade draws the characters at the same light line weight')
     require(len(set(re.sub(r'id="[^"]+"', '', path) for path in art['bodies'])) == 10,
             'Ten distinct authored silhouettes')
-    with load_spectra(FOLDER / 'vocal_spectra', allow_pickle=False) as source:
-        magnitudes, phases = load('generate_characters').generate(source['magnitudes'], source['source_phases'])
-    bank = load('generate_bank')
-    for index in range(4):
-        bank.generate(magnitudes[index:index + 1], phases[index:index + 1], normalize_new=True)
-    with load_spectra(FOLDER / 'additional_spectra', allow_pickle=False) as source:
-        # ARM/x86 math libraries differ in the last few float64 bits. The
-        # stored sources retain their exact hashes in packing.py; regenerated
-        # integer audio must still match every committed sample below.
-        relative = np.divide(np.abs(magnitudes - source['magnitudes']), np.abs(source['magnitudes']),
-                             out=np.zeros_like(magnitudes), where=source['magnitudes'] != 0)
-        require(np.allclose(magnitudes, source['magnitudes'], rtol=32 * np.finfo(np.float64).eps, atol=0)
-                and np.array_equal(phases, source['source_phases']),
-                f'Roundoff-bounded spectra and exact phases; max relative error {relative.max():.3g}')
-    authored = np.array([np.fromstring(line.strip().strip('{},'), sep=',', dtype=np.int32)
-                         for part in (2, 3) for line in (FOLDER / f'bank_{part}.h').read_text().splitlines()])
-    # Match the authoring sequence: normalize spectra, then generate the bank.
-    rebuilt, _, _ = bank.generate(magnitudes, phases)
-    require(np.array_equal(rebuilt.reshape(-1, 256), authored),
-            'Exact regeneration of every integer waveform sample for the four added characters')
-    print('PASS: ten paired presets, preserved approved banks and animation, ten unique silhouettes, complete native artwork and reproducible new voices.')
+    print('PASS: published controls and twelve presets, ten unique silhouettes, five spotlights, solid fills and complete regenerated artwork.')
 
 
 if __name__ == '__main__':

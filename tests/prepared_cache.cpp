@@ -6,10 +6,10 @@ static void require(bool ok,const char* message){if(!ok){std::fprintf(stderr,"FA
 int main(){
     using namespace troupe;
     for(int x=-32767;x<=32767;++x)require(quiet_fundamental(x)==x/10,"Exact signed cold-sine division across its entire range");
-    PreparedCache cache={};opxy::i16 wave[256],copy[256];
+    static PreparedCache cache={};static RenderVoice scratch={};opxy::i16* wave=scratch.tables[0];opxy::i16 copy[256];
     for(unsigned id=0;id<200;++id){
         WaveKey key={id/29,id%29,0,id%5,0};
-        bank_decode(raw_table(key),0,256,wave);remember_prepared(&cache,key,wave);
+        build_wave(scratch,key,wave);remember_prepared(&cache,key,wave);
         require(cache.count<=64&&cache.next<64,"Bounded completed-wave storage");
         require(cached_prepared(&cache,key,copy)&&std::equal(wave,wave+256,copy),"Exact key and wave after wraparound");
         const unsigned next=cache.next;remember_prepared(&cache,key,wave);require(cache.next==next,"Duplicate completion preserves other entries");
@@ -29,9 +29,9 @@ int main(){
             auto* state=shared.voices.get(n+1,voices[n].lease);require(state!=nullptr,"Retain all 24 sounding notes");
             if(state->building&&state->active<2){
                 if(state->cached_build)++hits;
-                else{require(bar==0,"Repeated bars bypass every predictive blend slice");++cold_slices;}
+                else{require(bar==0,"Repeated bars bypass every preparation");++cold_slices;}
             }
-            if(bar&&block==0)require(state->cached_build&&state->cursor==16,"Warm notes keep their original preparation timeline without decoding");
+            if(bar&&block==0)require(state->cached_build&&state->cursor==16,"Warm notes keep their original preparation timeline without preparing again");
             for(int value:out)require(value>=-805306368&&value<=805306368,"Original declared output peak");
         }
     }

@@ -136,14 +136,14 @@
     "voiceBytes": 16,
     "voiceAlignment": 4,
     "voiceCapacity": 256,
-    "sharedBytes": 82448,
+    "sharedBytes": 75052,
     "outputPeakQ31": 805306368,
     "display": {
-      "stateBytes": 140,
+      "stateBytes": 60,
       "stateAlignment": 4,
       "paths": 0,
       "points": 0,
-      "nodes": 156,
+      "nodes": 221,
       "palette": 16,
       "texts": 0
     }

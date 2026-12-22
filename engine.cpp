@@ -1,8 +1,7 @@
 #include "core.h"
-#include "bank.h"
+#include "spectral.h"
 #include "effort.h"
 #include "expression.h"
-#include "cast_bank.h"
 namespace troupe {
 using opxy::u32;
 using opxy::i32;
@@ -12,7 +11,6 @@ inline i32 blend15(i32 a,i32 b,i32 t){return a+(b-a)*t/32768;}
 inline bool same_key(const WaveKey& a,const WaveKey& b){return a.type==b.type&&a.pitch==b.pitch&&a.pitch_mix==b.pitch_mix&&a.vowel==b.vowel&&a.vowel_mix==b.vowel_mix;}
 // Shape the path between authored vowels at block rate. This convex mapping
 // preserves all five anchors and the phase-coherent bank's peak/DC bounds.
-// Retain the 16-sample build budget and 128-sample fade; no live resonators.
 inline i32 vowel_curve(i32 amount){
     if(amount==0||amount==32768)return amount;
     const i32 smooth=(amount*amount/32768)*(98304-2*amount)/32768;
@@ -35,50 +33,6 @@ inline WaveKey key_for(opxy::Parameters parameters,u32 increment){
     key.vowel=position>>15;key.vowel_mix=vowel_curve(static_cast<i32>(position&32767));
     if(key.vowel>=4){key.vowel=4;key.vowel_mix=0;}
     return key;
-}
-inline unsigned raw_table(const WaveKey& key){return ((key.type&255)*29+key.pitch)*5+key.vowel;}
-// Decode each pitch/vowel corner once for this 16-sample destination slice.
-// Exact i32 blend order matches the original per-sample bank interpolation.
-inline void lead_bank_slice(const WaveKey& key,unsigned start,opxy::i16* output,BankStream* streams){
-    const unsigned base=(key.type*29+key.pitch)*5+key.vowel;
-    opxy::i16 work[16],neighbor[16];
-    bank_resume(base,start,output,streams[0]);
-    if(key.vowel_mix){
-        bank_resume(base+(key.vowel<4?1:0),start,work,streams[1]);
-        for(unsigned i=0;i<16;++i)output[i]=static_cast<opxy::i16>(blend15(output[i],work[i],key.vowel_mix));
-    }
-    if(!key.pitch_mix)return;
-    bank_resume(base+5,start,work,streams[2]);
-    if(key.vowel_mix){
-        bank_resume(base+5+(key.vowel<4?1:0),start,neighbor,streams[3]);
-        for(unsigned i=0;i<16;++i)work[i]=static_cast<opxy::i16>(blend15(work[i],neighbor[i],key.vowel_mix));
-    }
-    for(unsigned i=0;i<16;++i)
-        output[i]=static_cast<opxy::i16>(output[i]+(work[i]-output[i])*static_cast<i32>(key.pitch_mix)/256);
-}
-// Full Cast reads its exact authored mixture directly. At intermediate amounts,
-// retain the approved lead decoding, interpolation and integer blend order.
-template<bool Full>
-inline void cast_bank_slice(const WaveKey& key,unsigned start,opxy::i16* output){
-    const i32 amount=static_cast<i32>(key.type>>8)*128;
-    const unsigned base=raw_table(key);
-    for(unsigned i=0;i<16;++i){
-        const unsigned at=start+i;
-        i32 a=cast_sample(base,at);
-        if(key.vowel_mix)a=blend15(a,cast_sample(base+(key.vowel<4?1:0),at),key.vowel_mix);
-        if(key.pitch_mix){
-            i32 b=cast_sample(base+5,at);
-            if(key.vowel_mix)b=blend15(b,cast_sample(base+5+(key.vowel<4?1:0),at),key.vowel_mix);
-            a+=(b-a)*static_cast<i32>(key.pitch_mix)/256;
-        }
-        output[i]=static_cast<opxy::i16>(Full?a:blend15(output[i],a,amount));
-    }
-}
-inline void bank_slice(const WaveKey& key,unsigned start,opxy::i16* output,BankStream* streams){
-    if((key.type>>8)==256){cast_bank_slice<true>(key,start,output);return;}
-    WaveKey lead=key;lead.type&=255;
-    lead_bank_slice(lead,start,output,streams);
-    if(key.type>>8)cast_bank_slice<false>(key,start,output);
 }
 inline void begin_sound(RenderVoice& state,u32 owner){
     state.random=0x91e10da5u^(owner*0x9e3779b9u);if(!state.random)state.random=1;
@@ -115,22 +69,6 @@ inline void steady_oscillator(i32* mixed, const opxy::i16* table, u32& phase,
         phase += pitch[i] + static_cast<u32>(offset);
         mixed[i] = pitch[i]>bank_pitch[28] ? sample(sine, phase)/4 : contribution;
     }
-}
-inline bool cached_wave(StartupCache* cache,unsigned table,opxy::i16* output){
-    if(!cache)return false;
-    for(unsigned slot=0;slot<32;++slot)if(cache->tags[slot]==table+1){
-        for(unsigned i=0;i<256;++i)output[i]=cache->waves[slot][i];
-        return true;
-    }
-    return false;
-}
-inline void remember_wave(StartupCache* cache,unsigned table,const opxy::i16* input){
-    if(!cache)return;
-    // Another voice may have finished this same anchor in the meantime.
-    for(unsigned slot=0;slot<32;++slot)if(cache->tags[slot]==table+1)return;
-    const unsigned slot=cache->next;cache->next=(slot+1)&31;
-    for(unsigned i=0;i<256;++i)cache->waves[slot][i]=input[i];
-    cache->tags[slot]=table+1;
 }
 inline bool cached_prepared(PreparedCache* cache,const WaveKey& key,opxy::i16* output){
     if(!cache)return false;
@@ -170,38 +108,38 @@ inline void transition_oscillator(i32* mixed,const opxy::i16* from,const opxy::i
         mixed[i]=pitch[i]>bank_pitch[28]?sample(sine,phase)/4:contribution;
     }
 }
-// A cold cache miss resumes only 64 source samples per callback. A quiet
-// fundamental carries the existing onset until that wave can fade in. Warm
-// notes copy one cached wave; subsequent morphs retain their 16-sample budget.
-inline void update_table(RenderVoice& state,const WaveKey& wanted,StartupCache* cache=nullptr,PreparedCache* prepared=nullptr){
+// A new note starts from its nearest lower lead anchor, exactly as the bank
+// renderer did: at once when that wave was heard before, otherwise after a
+// quiet fundamental carries the onset for the four callbacks its preparation
+// is spread across. The exact pitch/vowel/Cast wave then follows as a morph,
+// like every later control or pitch change: prepared within sixteen
+// callbacks and published at the sixteenth. Work per callback is bounded by
+// the budgets in spectral.h, which the heaviest wave fits.
+inline void update_table(RenderVoice& state,const WaveKey& wanted,PreparedCache* prepared=nullptr){
     if(!state.initialized){
         state.current=wanted;state.current.type&=255;state.current.pitch_mix=state.current.vowel_mix=0;
         state.initialized=1;
-        const unsigned table=raw_table(state.current);
-        if(cached_wave(cache,table,state.tables[0]))state.active=0;
+        if(cached_prepared(prepared,state.current,state.tables[0]))state.active=0;
         else{
-            state.target=state.current;state.cursor=0;state.building=1;state.active=2;
+            state.target=state.current;state.cursor=0;state.building=1;state.active=2;state.cached_build=0;
+            build_begin(state);
         }
     }
     if(!state.building&&!state.fade&&!same_key(state.current,wanted)){
         state.target=wanted;state.cursor=0;state.building=1;
         const unsigned destination=state.active==0?1:0;
         state.cached_build=cached_prepared(prepared,state.target,state.tables[destination])?1:0;
+        if(!state.cached_build)build_begin(state);
     }
     if(state.building){
         const u32 destination=state.active==0?1:0;
-        if(state.active==2){
-            bank_dispatch(raw_table(state.target),state.cursor,64,state.tables[destination]+state.cursor,&state.decoding[0]);
-            state.cursor+=64;
-        }else{
-            if(!state.cached_build)bank_slice(state.target,state.cursor,state.tables[destination]+state.cursor,state.decoding);
-            state.cursor+=16;
+        const bool cold=state.active==2;
+        if(!state.cached_build&&build_step(state,state.target,state.tables[destination],cold?build_cold_points:build_morph_points)){
+            state.cached_build=1;
+            remember_prepared(prepared,state.target,state.tables[destination]);
         }
-        if(state.cursor==256){
-            state.building=0;state.fade=1;
-            if(state.active==2)remember_wave(cache,raw_table(state.target),state.tables[destination]);
-            else if(!state.cached_build)remember_prepared(prepared,state.target,state.tables[destination]);
-        }
+        if(state.cursor<256)state.cursor+=cold?64:16;
+        if(state.cached_build&&state.cursor==256){state.building=0;state.fade=1;}
     }
 }
 inline i32 attack_curve(u32 phase){
@@ -267,7 +205,7 @@ inline void output_pass(RenderVoice& state,opxy::Output output,opxy::Pitch pitch
     }
     state.random=random;state.air_low=air_low;state.air_floor=air_floor;state.lowpass=lowpass;
 }
-inline void render_sound(RenderVoice& state,opxy::Output output,opxy::Parameters parameters,opxy::Pitch pitch,StartupCache* cache=nullptr,PreparedCache* prepared=nullptr){
+inline void render_sound(RenderVoice& state,opxy::Output output,opxy::Parameters parameters,opxy::Pitch pitch,PreparedCache* prepared=nullptr){
     const WaveKey wanted=key_for(parameters,pitch[0]);
     const CharacterExpression& character=character_expression[wanted.type&255];
     const bool fresh=!state.initialized;
@@ -277,7 +215,7 @@ inline void render_sound(RenderVoice& state,opxy::Output output,opxy::Parameters
         state.vibrato_fade_step=character.vibrato_fade_step;
         state.vibrato_depth=character.vibrato_depth;
     }
-    update_table(state,wanted,cache,prepared);
+    update_table(state,wanted,prepared);
     const opxy::i16* from=state.active<2?state.tables[state.active]:nullptr;
     const u32 destination=state.active==0?1:0;
     const opxy::i16* to=state.tables[destination];
@@ -340,7 +278,7 @@ inline void start(Voice& voice,Shared& shared,u32 owner){
 }
 inline void render(Voice& voice,Shared& shared,u32 owner,opxy::Output output,opxy::Parameters parameters,opxy::Pitch pitch){
     RenderVoice* state=shared.voices.get(owner,voice.lease);
-    if(state)render_sound(*state,output,parameters,pitch,&shared.startup,&shared.prepared);
+    if(state)render_sound(*state,output,parameters,pitch,&shared.prepared);
     else{
         if(voice.lease){
             voice.handoff_sample=voice.last_sample;

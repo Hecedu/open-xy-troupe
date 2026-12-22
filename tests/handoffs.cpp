@@ -48,10 +48,10 @@ int main(){
         std::fill(pitch,pitch+64,bank_pitch[anchor]);
         for(unsigned block=0;block<320;++block)render(voice,group,37,output,p,pitch);
         start(voice,group,37);
-        RenderVoice reference={};begin_sound(reference,37);StartupCache cache=group.startup;
+        RenderVoice reference={};begin_sound(reference,37);PreparedCache cache=group.prepared;
         for(unsigned block=0;block<64;++block){
             render(voice,group,37,output,p,pitch);render_sound(reference,expected,p,pitch,&cache);bounded(output);
-            require(std::equal(output,output+64,expected),"Every original note-attack and sustained sample remains exact");
+            require(std::equal(output,output+64,expected),"A restarted handle renders exactly the attack and sustain of a new note");
         }
         // Repeated starts retain the normal vocal onset and never inject a
         // raw previous-note value through stock's newly restarted envelope.
@@ -62,5 +62,5 @@ int main(){
         for(int sample:output)require(sample==0,"Explicit destruction clears output and every pending transition");
         ++cases;
     }
-    std::printf("PASS: overlapping two-group 25th-note eviction; 128-frame monotonic tail; 23 untouched voices; %u exact character/register/Ensemble note attacks and sustains; repeated starts; late destruction.\n",cases);
+    std::printf("PASS: overlapping two-group 25th-note eviction; 128-frame monotonic tail; 23 untouched voices; %u restarted character/register/Ensemble note attacks and sustains; repeated starts; late destruction.\n",cases);
 }

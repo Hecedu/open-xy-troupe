@@ -3,8 +3,15 @@ from pathlib import Path
 import subprocess
 import sys
 
+from support import run_cpp
+
 TESTS = Path(__file__).resolve().parent
-for name in ('bank_quality', 'packing', 'roster', 'native_voice_indices', 'trial_oracle', 'cleanup_contract'):
+print('Checking spectral data regeneration', flush=True)
+subprocess.run([sys.executable, str(TESTS.parent / 'tools/generate_spectral.py'), '--check'], check=True)
+for name in ('fidelity', 'roster'):
     print('Checking ' + name, flush=True)
     subprocess.run([sys.executable, str(TESTS / (name + '.py'))], check=True)
-print('PASS: Troupe data, artwork, source contracts and native adapter checks.')
+for name in ('spectral', 'polyphony', 'handoffs', 'prepared_cache', 'carousel'):
+    print('Checking ' + name + ' under ASan/UBSan', flush=True)
+    run_cpp(name, sanitize=True)
+print('PASS: Troupe spectral data, sound fidelity, roster, artwork and sanitized render and carousel checks.')

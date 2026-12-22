@@ -30,7 +30,7 @@ def generate():
     bits=np.unpackbits(unsigned.view(np.uint8),bitorder='little').reshape(-1,16)[:,:14].reshape(-1)
     payload=np.packbits(bits,bitorder='little').tobytes()
     words=np.frombuffer(payload,dtype='<u4').tolist()+[0]
-    header = '#pragma once\n#include <opxy/audio.hpp>\nnamespace troupe {\nconst opxy::u32 cast_words['+str(len(words))+']={\n'
+    header = '#pragma once\n#include <opxy/audio.hpp>\n#include <opxy/file_bank.hpp>\nnamespace troupe {\nOPXY_FILE_BANK_WORDS(cast_words, '+str(len(words))+')={\n'
     header += ''.join(','.join(str(value)+'u' for value in words[at:at+12])+',\n' for at in range(0,len(words),12))
     header += '''};
 // Exact signed 14-bit direct lookup with one immutable guard word.

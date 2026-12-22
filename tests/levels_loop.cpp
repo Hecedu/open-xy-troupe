@@ -22,8 +22,8 @@ int main(){
             require(state!=nullptr,"Every simultaneous note keeps its lease");
             render(voices[id],shared,id+1,out,p,pitch);
             if(state->active==2){
-                require(loop==0,"Repeating bars never decode their initial waves again");
-                require(state->cursor==(block+1)*64&&state->cursor<=256,"Cold work is exactly 64 source samples per callback");
+                require(loop==0,"Repeating bars never prepare their initial waves again");
+                require(state->cursor==(block+1)*64&&state->cursor<=256,"A new note's anchor is published at its fourth callback");
                 ++cold_blocks;
             }
             if(loop&&block==0){require(state->active==0,"Cached wave is playable immediately");++warm_starts;}
@@ -35,14 +35,6 @@ int main(){
         for(unsigned n=0;n<24;++n){const unsigned id=(n*37+19)%256;destroy(voices[id],shared,id+1);}
     }
     require(cold_blocks==96&&warm_starts==744,"All cold preparations and repeated starts exercised");
-    // Replacement and duplicate keys: exact cached source through wraparound.
-    StartupCache cache={};opxy::i16 input[256],copy[256];
-    for(unsigned table=0;table<1450;table+=7){
-        bank_decode(table,0,256,input);remember_wave(&cache,table,input);
-        require(cached_wave(&cache,table,copy)&&std::equal(input,input+256,copy),"Cache returns every exact decoded wave through eviction");
-        const unsigned next=cache.next;remember_wave(&cache,table,input);
-        require(cache.next==next,"Duplicate completion does not evict a different wave");
-    }
     // Every character, vowel, Ensemble endpoint and Effort endpoint retains
     // audible upper octaves after the real onset and table preparation.
     for(unsigned type=0;type<10;++type)for(unsigned vowel=0;vowel<5;++vowel)
@@ -66,5 +58,5 @@ int main(){
         }
         require(level[1]>level[0]*.70&&level[2]>level[0]*.70,"Upper octaves do not collapse with soft Effort or full Ensemble");
     }
-    std::printf("PASS: 32 bars x 24 sparse notes; %u bounded cold blocks; %u decode-free loop restarts; exact cache replacement; 600 upper-register level corners.\n",cold_blocks,warm_starts);
+    std::printf("PASS: 32 bars x 24 sparse notes; %u bounded cold blocks; %u preparation-free loop restarts; 600 upper-register level corners.\n",cold_blocks,warm_starts);
 }

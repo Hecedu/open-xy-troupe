@@ -4,7 +4,7 @@
 #include "engine.cpp"
 static void require(bool ok,const char* message){if(!ok){std::fprintf(stderr,"FAIL: %s\n",message);std::exit(1);}}
 static_assert(troupe::active_notes==24,"Retain the 24-note renderer");
-static_assert(sizeof(troupe::BankStream)==36&&sizeof(troupe::Shared)==82448,"Four bounded resume states per note plus fixed startup and prepared caches");
+static_assert(sizeof(troupe::RenderVoice)==1700&&sizeof(troupe::Shared)==75052,"Two tables and one harmonic accumulator per note plus the fixed prepared cache");
 int main(){
     using namespace troupe;
     int previous=-1;
@@ -33,10 +33,10 @@ int main(){
             auto* state=shared.voices.get(id+1,voices[id].lease);require(state!=nullptr,"All held note leases survive Ensemble ramps");
             const unsigned before=state->cursor;const bool building=state->building;const bool cold=state->active==2;
             render(voices[id],shared,id+1,output,parameters,pitch);
-            if(state->cursor&&state->cursor!=before){require((building&&state->cursor==before+(cold?64:16))||(!building&&state->cursor==(cold?64:16)),"Bounded 64-sample cold / 16-sample morph budget");++build_blocks;}
+            if(state->cursor&&state->cursor!=before){require((building&&state->cursor==before+(cold?64:16))||(!building&&state->cursor==(cold?64:16)),"Fixed four-callback cold / sixteen-callback morph windows");++build_blocks;}
             for(int sample:output)require(sample>=-805306368&&sample<=805306368,"Normalized output through Ensemble rise and fall");
         }
     }
     require(build_blocks>5000,"Sustained multi-note vowel building exercised");
-    std::puts("PASS: monotonic bounded vowel curve, exact authored anchors, 1/2/4/8/12/24-note Ensemble ramps, fixed 16-sample morph budget and headroom.");
+    std::puts("PASS: monotonic bounded vowel curve, exact authored anchors, 1/2/4/8/12/24-note Ensemble ramps, fixed sixteen-callback morph window and headroom.");
 }

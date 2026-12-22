@@ -1,17 +1,23 @@
 #pragma once
 #include <opxy/audio.hpp>
+#include <opxy/file_bank.hpp>
 #include "bank_stream.h"
+#include "sine.h"
 namespace troupe {
 // Authored periodic vocal waves, generated offline. Layout: type, pitch, vowel.
 const unsigned bank_pitch_count=29, bank_vowel_count=5, bank_frames=256;
 const opxy::u32 bank_pitch[29]={3185014,3787642,4504291,5356535,6370029,7575284,9008582,10713070,12740059,15150569,18017164,21426140,25480118,30301138,36034329,42852281,50960237,60602277,72068659,85704562,101920475,121204555,144137319,171409125,203840951,242409110,288274638,342818251,407681903};
 #include "bank_packed.h"
+// The packed bank is a file bank (machine.json fileBanks): the sound engine
+// reads it only through these views.
+OPXY_FILE_BANK_VIEW(blocks_view,bank_blocks,1450);
+OPXY_FILE_BANK_VIEW(words_view,bank_words,55373);
 // A 32-bit lookahead needs at most two immutable words. Guard words follow
 // the packed bank; bit offsets remove per-block padding and unused seeds.
 inline opxy::u32 bank_window(unsigned bit) {
     const unsigned at=bit>>5,shift=bit&31;
-    opxy::u32 value=bank_words[at]>>shift;
-    if(shift)value|=bank_words[at+1]<<(32-shift);
+    opxy::u32 value=words_view[at]>>shift;
+    if(shift)value|=words_view[at+1]<<(32-shift);
     return value;
 }
 const unsigned char bank_byte_zeros[256]={
@@ -113,7 +119,7 @@ inline void bank_decode_linear(opxy::u32 descriptor,unsigned start,unsigned coun
 // A slice stays inside one complete256-sample authored wave. This runs only
 // during table preparation; the audio-rate loop reads ordinary i16 buffers.
 inline void bank_dispatch(unsigned table,unsigned start,unsigned count,opxy::i16* output,BankStream* stream) {
-    const opxy::u32 descriptor=stream&&start?stream->control:bank_blocks[table];
+    const opxy::u32 descriptor=stream&&start?stream->control:blocks_view[table];
     const unsigned order=(descriptor>>27)&3;
     if(descriptor&(1u<<29)) {
         if(order==1)bank_decode_linear<2>(descriptor,start,count,output,stream);
@@ -135,5 +141,4 @@ inline void bank_resume(unsigned table,unsigned start,opxy::i16* output,BankStre
 inline opxy::i32 bank_value(unsigned table,unsigned sample) {
     opxy::i16 value=0;bank_decode(table,sample,1,&value);return value;
 }
-const opxy::i16 sine[257]={0,804,1608,2410,3212,4011,4808,5602,6393,7179,7962,8739,9512,10278,11039,11793,12539,13279,14010,14732,15446,16151,16846,17530,18204,18868,19519,20159,20787,21403,22005,22594,23170,23731,24279,24811,25329,25832,26319,26790,27245,27683,28105,28510,28898,29268,29621,29956,30273,30571,30852,31113,31356,31580,31785,31971,32137,32285,32412,32521,32609,32678,32728,32757,32767,32757,32728,32678,32609,32521,32412,32285,32137,31971,31785,31580,31356,31113,30852,30571,30273,29956,29621,29268,28898,28510,28105,27683,27245,26790,26319,25832,25329,24811,24279,23731,23170,22594,22005,21403,20787,20159,19519,18868,18204,17530,16846,16151,15446,14732,14010,13279,12539,11793,11039,10278,9512,8739,7962,7179,6393,5602,4808,4011,3212,2410,1608,804,0,-804,-1608,-2410,-3212,-4011,-4808,-5602,-6393,-7179,-7962,-8739,-9512,-10278,-11039,-11793,-12539,-13279,-14010,-14732,-15446,-16151,-16846,-17530,-18204,-18868,-19519,-20159,-20787,-21403,-22005,-22594,-23170,-23731,-24279,-24811,-25329,-25832,-26319,-26790,-27245,-27683,-28105,-28510,-28898,-29268,-29621,-29956,-30273,-30571,-30852,-31113,-31356,-31580,-31785,-31971,-32137,-32285,-32412,-32521,-32609,-32678,-32728,-32757,-32767,-32757,-32728,-32678,-32609,-32521,-32412,-32285,-32137,-31971,-31785,-31580,-31356,-31113,-30852,-30571,-30273,-29956,-29621,-29268,-28898,-28510,-28105,-27683,-27245,-26790,-26319,-25832,-25329,-24811,-24279,-23731,-23170,-22594,-22005,-21403,-20787,-20159,-19519,-18868,-18204,-17530,-16846,-16151,-15446,-14732,-14010,-13279,-12539,-11793,-11039,-10278,-9512,-8739,-7962,-7179,-6393,-5602,-4808,-4011,-3212,-2410,-1608,-804,0};
 }

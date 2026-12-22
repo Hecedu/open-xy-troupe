@@ -2,15 +2,16 @@
 #include <opxy/audio.hpp>
 #include <opxy/lease_pool.hpp>
 #include "voice_types.h"
-#include "bank_stream.h"
 namespace troupe {
 const unsigned max_singers=1, active_notes=24;
 // No pointers in persistent state: identical layout in native and browser builds.
 struct WaveKey { opxy::u32 type, pitch, pitch_mix, vowel, vowel_mix; };
 struct RenderVoice {
     opxy::i16 tables[2][256];
+    // Weighted harmonic sums of the wave being prepared; see spectral.h.
+    opxy::i32 spectrum[128];
     WaveKey current, target;
-    BankStream decoding[4];
+    opxy::u32 build_stage, build_position, build_harmonics;
     opxy::u32 phase[1], random, initialized, active, building, cursor, fade, age, cached_build;
     opxy::i32 gains[1], lowpass, effort;
     // Two dormant companion timers retain the approved shared PRNG schedule.
@@ -28,19 +29,14 @@ struct Voice {
     opxy::i32 last_sample, handoff_sample;
     opxy::u32 handoff_remaining;
 };
-// Fully decoded nearest-anchor waves survive note release. Thirty-two entries
-// cover the complete 24-note pool plus turnover without per-track ownership.
-// Tags are table IDs plus one; zero is an empty slot. No heap or pointers.
-struct StartupCache {
-    opxy::i16 waves[32][256];
-    opxy::u32 tags[32], next;
-};
-// Completed, immutable pitch/vowel blends. Cache hits retain the original
-// 16-block preparation schedule while bypassing repeated predictive decoding.
+// Completed, immutable waves by exact pitch/vowel/Cast key. A note or a control
+// position heard before starts from its finished wave instead of preparing it
+// again. Sixty-four entries cover the 24-note pool plus turnover without
+// per-track ownership. No heap or pointers.
 struct PreparedCache {
     opxy::i16 waves[64][256];
     WaveKey keys[64];
     opxy::u32 count, next;
 };
-struct Shared { opxy::LeasePool<RenderVoice,active_notes> voices; StartupCache startup; PreparedCache prepared; };
+struct Shared { opxy::LeasePool<RenderVoice,active_notes> voices; PreparedCache prepared; };
 }
