@@ -139,11 +139,11 @@
     "sharedBytes": 75052,
     "outputPeakQ31": 805306368,
     "display": {
-      "stateBytes": 60,
+      "stateBytes": 64,
       "stateAlignment": 4,
       "paths": 0,
       "points": 0,
-      "nodes": 221,
+      "nodes": 216,
       "palette": 16,
       "texts": 0
     }

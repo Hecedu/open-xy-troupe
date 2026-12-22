@@ -10,7 +10,7 @@
 namespace troupe_arc {
 using troupe::display_singers; using troupe::mouth_steps; using troupe::voice_count;
 using troupe::body_node; using troupe::open_eyes_node; using troupe::closed_eyes_node;
-using troupe::projection_node; using troupe::background_node; using troupe::face_node;
+using troupe::projection_node; using troupe::background_node; const opxy::u32 face_node=troupe::head_fill_node;
 using troupe::Frame; using troupe::sine; using troupe::voice_type; using troupe::effort_value;
 using troupe::cast_lead_for_body;
 struct DisplayState {

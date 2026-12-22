@@ -6,8 +6,8 @@
 #include "arc_reference.h"
 #include "../cast_members.h"
 
-static_assert(sizeof(troupe::DisplayState)==60,"Declared display state budget");
-static_assert(troupe::Frame::path_count==0&&troupe::Frame::node_count==221&&troupe::beam_node==156,
+static_assert(sizeof(troupe::DisplayState)==64,"Declared display state budget");
+static_assert(troupe::Frame::path_count==0&&troupe::Frame::node_count==216&&troupe::beam_node==156,
               "Five spotlights follow the five-figure native drawing contract");
 
 static void require(bool ok,const char* message) {
@@ -39,14 +39,13 @@ static Stage stage(const troupe::Frame& frame) {
             }
             require(result.type[s]==troupe::voice_count,"Each figure wears exactly one silhouette");
             result.type[s]=look;result.x[s]=node.x;result.shade[s]=node.shade;++result.shown;
-            const opxy::draw::Node& face=frame.nodes[troupe::face_node+s];
-            require(face.x==node.x&&face.y==node.y&&face.scale==node.scale,
-                    "A travelling silhouette stays on its face");
             const opxy::draw::Node& fill=frame.nodes[troupe::body_fill_node+s*troupe::voice_count+look];
             const opxy::draw::Node& head=frame.nodes[troupe::head_fill_node+s];
-            require(fill.x==node.x&&fill.y==node.y&&fill.scale==node.scale&&fill.paint==opxy::draw::keep&&
-                    head.x==node.x&&head.y==node.y&&head.scale==node.scale&&head.paint==opxy::draw::keep,
-                    "A figure's black fills lie exactly under its line art");
+            require(fill.x==node.x&&fill.y==node.y&&fill.scale==node.scale&&
+                    fill.shade==node.shade&&fill.paint==opxy::draw::stroke,
+                    "A figure's outline and its open lines share one pose and shade");
+            require(hidden(head)||(head.x==node.x&&head.y==node.y&&head.scale==node.scale&&head.paint==opxy::draw::keep),
+                    "The neck's black fill lies exactly under its figure");
         }
         if(result.type[s]==troupe::voice_count)
             require(hidden(frame.nodes[troupe::head_fill_node+s]),"No head fill is left on stage without its figure");
@@ -63,7 +62,7 @@ static troupe::Frame resting(unsigned place,int vowel,int cast,int effort) {
     opxy::draw::Input input=controls(place,vowel,cast,effort);
     troupe::display(state,input,frame);
     input.elapsed=102;
-    for(unsigned i=0;i<4;++i)troupe::display(state,input,frame);
+    for(unsigned i=0;i<8;++i)troupe::display(state,input,frame);
     return frame;
 }
 static bool same(const troupe::Frame& a,const troupe::Frame& b) {
@@ -71,7 +70,27 @@ static bool same(const troupe::Frame& a,const troupe::Frame& b) {
 }
 // The figures themselves: every node the arc drew, before the spotlights.
 static bool same_figures(const troupe::Frame& a,const troupe::Frame& b) {
-    return std::memcmp(a.nodes,b.nodes,troupe::beam_node*sizeof(a.nodes[0]))==0;
+    if(std::memcmp(a.nodes,b.nodes,troupe::head_fill_node*sizeof(a.nodes[0]))!=0)return false;
+    // The reference drew each face as its own node; it is now part of the figure.
+    for(unsigned s=0;s<5;++s) {
+        const opxy::draw::Node& now=a.nodes[troupe::head_fill_node+s];
+        const opxy::draw::Node& face=b.nodes[troupe::head_fill_node+s];
+        if(now.x!=face.x||now.y!=face.y||now.scale!=face.scale)return false;
+    }
+    return true;
+}
+static bool dark(const troupe::Frame& frame) {
+    for(unsigned s=0;s<5;++s)
+        if(!hidden(frame.nodes[troupe::beam_node+s])||!hidden(frame.nodes[troupe::pool_node+s])||
+           !hidden(frame.nodes[troupe::projection_node+s])||!hidden(frame.nodes[troupe::head_fill_node+s]))return false;
+    return true;
+}
+// Parts on screen that differ from the last frame: what the device redraws.
+static unsigned redrawn(const troupe::Frame& now,const troupe::Frame& before) {
+    unsigned count=0;
+    for(unsigned node=0;node<troupe::Frame::node_count;++node)
+        count+=!hidden(now.nodes[node])&&std::memcmp(&now.nodes[node],&before.nodes[node],sizeof(now.nodes[0]))!=0;
+    return count;
 }
 static unsigned light(const troupe::Frame& frame,unsigned node) {
     return hidden(frame.nodes[node])?0:frame.nodes[node].shade;
@@ -88,15 +107,16 @@ static unsigned rest_checks() {
         troupe::display_reset(state);troupe_arc::display_reset(before);
         opxy::draw::Input input=controls(place,vowel,cast,effort);
         input.reduced_motion=reduced;
-        for(unsigned step=0;step<60;++step) {
-            input.elapsed=step==0?0:step>=36&&step<40?102:16;
-            if(step==16){input.held_notes=2;++input.note_serial;}
-            if(step==28)++input.note_serial;
-            if(step==44){input.held_notes=0;++input.note_off_serial;}
-            if(step==50)input.track=3;
+        for(unsigned step=0;step<120;++step) {
+            input.elapsed=step==0?0:step>=56&&step<60?102:16;
+            if(step==30){input.held_notes=2;++input.note_serial;}
+            if(step==46)++input.note_serial;
+            if(step==70){input.held_notes=0;++input.note_off_serial;}
+            if(step==80)input.track=3;
             troupe::display(state,input,frame);
             troupe_arc::display(before,input,reference);
             require(opxy::draw::valid(frame),"Every resting frame satisfies the drawing contract");
+            if(state.startup_age<troupe::startup_end){require(dark(frame),"The entrance waits in the dark");continue;}
             require(same_figures(frame,reference),"A resting carousel draws the approved five figures exactly");
             ++frames;
         }
@@ -111,7 +131,7 @@ static unsigned turn(unsigned from,unsigned to,int cast,bool singing,unsigned li
     opxy::draw::Input input=controls(from,INT_MAX/2,cast,INT_MAX/2);
     troupe::display(state,input,frame);
     input.elapsed=102;
-    for(unsigned i=0;i<4;++i)troupe::display(state,input,frame);
+    for(unsigned i=0;i<8;++i)troupe::display(state,input,frame);
     require(same(frame,resting(from,INT_MAX/2,cast,INT_MAX/2)),"The ring starts at rest");
     if(singing){input.held_notes=1;++input.note_serial;}
     const unsigned lead=troupe::voice_order[to];
@@ -121,12 +141,14 @@ static unsigned turn(unsigned from,unsigned to,int cast,bool singing,unsigned li
     int previous_x=0;unsigned previous_shade=0;bool seen=false;
     unsigned frames=0,arrived=0;
     for(;frames<200;++frames) {
+        const troupe::Frame last=frame;
         troupe::display(state,input,frame);
+        const bool stopped=state.turn_velocity==0&&state.turn_position==static_cast<int>(troupe::ring_place[lead])<<20;
+        require(stopped||redrawn(frame,last)<=20,"A step of the carousel redraws at most twenty parts");
         require(opxy::draw::valid(frame),"Every frame of a turn satisfies the drawing contract");
         const Stage now=stage(frame);
         require(now.shown>=4&&now.shown<=5,"Five figures stay on stage, one changing over at the wings");
-        require(std::memcmp(frame.nodes+troupe::beam_node,target.nodes+troupe::beam_node,10*sizeof(frame.nodes[0]))==0,
-                "The spotlights stay in place while the carousel turns");
+        if(!stopped)require(dark(frame),"Lights and marks wait while the carousel turns");
         int x=0;unsigned shade=0;
         if(find(now,lead,x,shade)) {
             if(seen) {
@@ -140,9 +162,15 @@ static unsigned turn(unsigned from,unsigned to,int cast,bool singing,unsigned li
             }
             previous_x=x;previous_shade=shade;seen=true;
         } else require(!seen,"The arriving lead never leaves the stage again");
-        if(state.turn_velocity==0&&state.turn_position==static_cast<int>(troupe::ring_place[lead])<<20){arrived=frames+1;break;}
+        if(stopped){arrived=frames+1;break;}
     }
     require(arrived!=0&&arrived*8<=limit,"The ring comes to rest in time");
+    unsigned pool=light(frame,troupe::pool_node);
+    for(unsigned step=0;step<16;++step) {
+        troupe::display(state,input,frame);
+        require(light(frame,troupe::pool_node)>=pool,"The lights come back steadily");
+        pool=light(frame,troupe::pool_node);
+    }
     if(!singing)require(same(frame,target),"A finished turn is the selected voice's resting picture");
     const Stage now=stage(frame);
     for(unsigned s=0;s<5;++s)
@@ -169,7 +197,7 @@ static void spotlight_checks() {
             for(unsigned s=1;s<5;++s) {
                 const unsigned b=light(frame,beam_node+s),p=light(frame,pool_node+s);
                 require(b==light(frame,beam_node+1)&&p==light(frame,pool_node+1),"The four companions are lit alike");
-                if(b)require(frame.nodes[beam_node+s].x==frame.nodes[face_node+s].x&&
+                if(b)require(frame.nodes[beam_node+s].x==frame.nodes[head_fill_node+s].x&&
                              frame.nodes[beam_node+s].y-96*frame.nodes[beam_node+s].scale<=21*1024+96&&
                              frame.nodes[beam_node+s].y-96*frame.nodes[beam_node+s].scale>=21*1024-96,
                              "Each companion's beam stands over it and reaches the top of the stage");
@@ -189,7 +217,7 @@ static void spotlight_checks() {
     require(light(frame,beam_node)==0&&light(frame,pool_node)==0,"The lights come up with the entrance");
     input.elapsed=16;
     unsigned previous=0;
-    for(unsigned step=0;step<20;++step) {
+    for(unsigned step=0;step<30;++step) {
         display(state,input,frame);
         require(light(frame,pool_node)>=previous,"The lights come up steadily");
         previous=light(frame,pool_node);
@@ -199,7 +227,7 @@ static void spotlight_checks() {
     bool swayed=false;
     for(unsigned step=0;step<40;++step) {
         display(state,input,frame);
-        if(frame.nodes[face_node].x!=240*1024)swayed=true;
+        if(frame.nodes[head_fill_node].x!=240*1024)swayed=true;
         require(frame.nodes[beam_node].x==240*1024&&frame.nodes[pool_node].x==240*1024,"A spotlight does not sway with its singer");
     }
     require(swayed,"The singer still sways");
@@ -217,7 +245,7 @@ int main() {
     for(unsigned from=0;from<10;++from)for(unsigned to=0;to<10;++to)if(from!=to)
     for(unsigned mode=0;mode<3;++mode) {
         const unsigned apart=(to+10-from)%10,steps=apart>5?10-apart:apart;
-        const unsigned time=turn(from,to,mode==1?INT_MAX:INT_MAX/4,mode==2,steps==1?200:256);
+        const unsigned time=turn(from,to,mode==1?INT_MAX:INT_MAX/4,mode==2,steps==1?272:368);
         if(steps==1&&time>longest_step)longest_step=time;
         if(time>longest_jump)longest_jump=time;
     }
@@ -243,8 +271,7 @@ int main() {
         opxy::draw::Input input=controls(run%10,INT_MAX/2,INT_MAX/2,INT_MAX);
         display(state,input,frame);
         input.elapsed=102;
-        for(unsigned i=0;i<4;++i)display(state,input,frame);
-        const troupe::Frame lights=frame;
+        for(unsigned i=0;i<8;++i)display(state,input,frame);
         unsigned place=run%10;
         for(unsigned step=0;step<240;++step) {
             random=random*1664525u+1013904223u;
@@ -258,18 +285,17 @@ int main() {
             require(opxy::draw::valid(frame),"Scrubbed frames satisfy the drawing contract");
             const Stage now=stage(frame);
             require(now.shown>=4&&now.shown<=5,"Scrubbing keeps five figures on stage");
-            require(std::memcmp(frame.nodes+troupe::beam_node,lights.nodes+troupe::beam_node,10*sizeof(frame.nodes[0]))==0,
-                    "Scrubbing Voice never moves a spotlight");
+            if(state.settled_age==0)require(dark(frame),"Scrubbing Voice keeps the lights and marks waiting");
             for(unsigned node=0;node<troupe::Frame::node_count;++node)
                 fingerprint=(((fingerprint^static_cast<unsigned>(frame.nodes[node].x))*16777619u)
                              ^(static_cast<unsigned>(frame.nodes[node].y)+frame.nodes[node].shade))*16777619u;
             ++scrubbed;
         }
         input.elapsed=16;
-        for(unsigned step=0;step<40;++step)display(state,input,frame);
+        for(unsigned step=0;step<60;++step)display(state,input,frame);
         require(same(frame,resting(place,INT_MAX/2,INT_MAX/2,INT_MAX)),"Scrubbing ends on the selected voice at rest");
     }
-    if(fingerprint!=0xf7aae5b4u){std::fprintf(stderr,"FAIL: carousel motion fingerprint is %08x\n",fingerprint);return 1;}
+    if(fingerprint!=0xc606d62fu){std::fprintf(stderr,"FAIL: carousel motion fingerprint is %08x\n",fingerprint);return 1;}
 
     // Reduced motion and a track change place the ring at once.
     for(unsigned mode=0;mode<2;++mode) {
@@ -277,7 +303,7 @@ int main() {
         opxy::draw::Input input=controls(1,INT_MAX/2,INT_MAX/2,0);
         display(state,input,frame);
         input.elapsed=102;
-        for(unsigned i=0;i<4;++i)display(state,input,frame);
+        for(unsigned i=0;i<8;++i)display(state,input,frame);
         input.slots[1]=voice_word(7);input.elapsed=8;
         if(mode==0)input.reduced_motion=1;else input.track=5;
         display(state,input,frame);
@@ -285,6 +311,17 @@ int main() {
                 "Reduced motion and a new track show the selected voice without travel");
         const Stage now=stage(frame);
         require(now.type[0]==voice_order[7]&&now.shown==5,"The selected voice stands in the centre");
+    }
+    // The entrance redraws no more than a turn does.
+    {
+        DisplayState state={};troupe::Frame frame={};display_reset(state);
+        opxy::draw::Input input=controls(5,INT_MAX/2,INT_MAX,INT_MAX);
+        display(state,input,frame);input.elapsed=16;
+        while(state.startup_age<startup_end) {
+            const troupe::Frame last=frame;
+            display(state,input,frame);
+            if(state.startup_age<startup_end)require(redrawn(frame,last)<=20,"A step of the entrance redraws at most twenty parts");
+        }
     }
     std::printf("PASS: %u resting frames equal the approved arc under its spotlights; 270 turns end on the lead between its Cast, one step within %u ms and any jump within %u ms; %u scrubbed frames valid; motion fingerprint %08x.\n",
                 rest_frames,longest_step,longest_jump,scrubbed,fingerprint);

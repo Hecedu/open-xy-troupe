@@ -10,9 +10,13 @@ using opxy::u32;
 using namespace opxy::draw;
 const i32 idle_age=2048;
 const i32 eye_hold_delay=184; // About 180 ms of continuously observed held notes.
-const i32 startup_duration=171; // About 167 ms travel; outer pair completes at 200 ms.
+const i32 startup_duration=273; // About 267 ms travel; outer pair completes at 300 ms.
 const i32 startup_delay[display_singers]={0,17,17,34,34};
 const i32 startup_end=startup_duration+34;
+// The device redraws every part that moved and all that it overlaps. Measured on
+// the OP-XY, a turn under the spotlights ran at 16 frames a second, so lights
+// and projection marks wait until the figures stand still, then fade in.
+const i32 lights_duration=123; // About 120 ms.
 const i32 positions[display_singers]={2,1,3,0,4};
 // Feet sit at equal angular (and arc-length) intervals on one circular U.
 // Circle: center (240, -47.1111), radius 251.1111; Q10 samples at
@@ -44,7 +48,7 @@ const i32 turn_step=1<<20;
 const i32 turn_ring=static_cast<i32>(voice_count)*turn_step;
 static_assert((-3>>1)==-2,"The carousel spring uses arithmetic right shifts");
 // A critically damped spring turns the ring the short way round to the selected
-// voice: nine tenths of one step in about 85 ms, at rest by about 190 ms.
+// voice: nine tenths of one step in about 125 ms, at rest by about 270 ms.
 // Scrubbing retargets it without a restart. One iteration per elapsed millisecond.
 inline void update_turn(DisplayState& state,u32 requested,u32 track,i32 elapsed,bool snap) {
     const i32 target=static_cast<i32>(ring_place[requested])*turn_step;
@@ -58,11 +62,12 @@ inline void update_turn(DisplayState& state,u32 requested,u32 track,i32 elapsed,
         if(error>=turn_ring/2) error-=turn_ring;
         else if(error<-turn_ring/2) error+=turn_ring;
         const i32 speed=state.turn_velocity<0?-state.turn_velocity:state.turn_velocity;
-        if((error<0?-error:error)<2048&&speed<64) {
+        // A quarter of a pixel from its place the ring stops, without a slow tail.
+        if((error<0?-error:error)<turn_step/384&&speed<256) {
             state.turn_position=target; state.turn_velocity=0;
             break;
         }
-        state.turn_velocity+=((error*9)>>12)-((state.turn_velocity*3)>>5);
+        state.turn_velocity+=(error>>10)-(state.turn_velocity>>4);
         state.turn_position+=state.turn_velocity;
         if(state.turn_position<0) state.turn_position+=turn_ring;
         else if(state.turn_position>=turn_ring) state.turn_position-=turn_ring;
@@ -77,6 +82,7 @@ inline void display_reset(DisplayState& state) {
     state.turn_position=state.turn_velocity=0;
     state.turn_initialized=state.turn_track=0;
     state.startup_track=state.startup_initialized=0; state.startup_age=0;
+    state.settled_age=0;
 }
 inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& frame) {
     using namespace opxy::draw;
@@ -104,6 +110,9 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
     else state.phase=0;
     const i32 vowel=clamp(input.slots[0],0,2147483647)/65536;
     update_turn(state,voice_type(input.slots[1]),input.track,elapsed,input.reduced_motion!=0);
+    const bool travelling=state.startup_age<startup_end||state.turn_velocity!=0||
+                          state.turn_position!=static_cast<i32>(ring_place[voice_type(input.slots[1])])*turn_step;
+    state.settled_age=travelling?0:input.reduced_motion?lights_duration:clamp(state.settled_age+elapsed,0,lights_duration);
     const i32 ensemble=input.slots[2]>=2147418112?32768:clamp(input.slots[2],0,2147483647)/65536;
     const i32 vocal_effort=effort_value(input.slots[3]);
     const u32 mouth_shape=static_cast<u32>((vowel*(mouth_steps-1)+16384)/32768);
@@ -123,7 +132,7 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
         // places and stays there while the carousel turns and its figure sways.
         // The centre is always lit; the others come up with Cast, to two thirds.
         const u32 wing=static_cast<u32>(slot<0?-slot:slot);
-        const i32 lit=(wing?ensemble*2/3:32768)*arrival/unit;
+        const i32 lit=(wing?ensemble*2/3:32768)*state.settled_age/lights_duration;
         const u32 beam_shade=static_cast<u32>((lit*spot_beam+16384)/32768);
         const u32 pool_shade=static_cast<u32>((lit*spot_pool+16384)/32768);
         const i32 spot_x=240*unit+(slot<0?-arc_x[2*wing]:arc_x[2*wing]), floor=arc_y[2*wing];
@@ -141,7 +150,7 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
         if(!visible) {
             for(u32 shape=0;shape<mouth_steps;++shape) hide(frame,mouths+shape);
             for(u32 look=0;look<voice_count;++look) hide(frame,bodies+look);
-            hide(frame,face_node+s); hide(frame,open_eyes_node+s);
+            hide(frame,open_eyes_node+s);
             hide(frame,closed_eyes_node+s); hide(frame,projection_node+s);
             hide(frame,head_fill_node+s);
             for(u32 look=0;look<voice_count;++look) hide(frame,body_fill_node+s*voice_count+look);
@@ -172,18 +181,18 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
         const i32 px=x+shake_x+startup_x, py=ground-feet_y*scale+startup_y;
         const u32 fade=static_cast<u32>(visible);
         const u32 shade=(static_cast<u32>(3+weight*9/32768+pulse*weight/32768/512)*fade+unit/2)/unit;
-        // A figure is solid: black fills in its own pose lie under its line art,
-        // so neither the light nor a farther figure shows through it.
+        // A figure is solid: its outlines are filled black, so neither the light
+        // nor a farther figure shows through it.
         const u32 fills=body_fill_node+s*voice_count;
         for(u32 look=0;look<voice_count;++look) {
             if(look==type&&shade) {
-                place(frame,fills+look,px,py,scale,0,keep);
+                place(frame,fills+look,px,py,scale,shade,stroke);
                 place(frame,bodies+look,px,py,scale,shade,stroke);
             } else { hide(frame,fills+look); hide(frame,bodies+look); }
         }
-        if(shade)place(frame,head_fill_node+s,px,py,scale,0,keep);
+        // Only a light shows through a neck, so its fill waits with the lights.
+        if(shade&&!travelling)place(frame,head_fill_node+s,px,py,scale,0,keep);
         else hide(frame,head_fill_node+s);
-        place(frame,face_node+s,px,py,scale,shade,stroke);
         const u32 mouth_shade=(static_cast<u32>(2+weight*13/32768)*fade+unit/2)/unit;
         for(u32 shape=0;shape<mouth_steps;++shape) {
             if(shape==mouth_shape)
@@ -198,7 +207,7 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
             place(frame,open_eyes_node+s,px,py,scale,eye_shade,fill_and_stroke);
             hide(frame,closed_eyes_node+s);
         }
-        if(vocal_effort<128||weight==0) hide(frame,projection_node+s);
+        if(vocal_effort<128||weight==0||travelling) hide(frame,projection_node+s);
         else {
             const i32 flicker=moving?(smooth_sine(phase+16384)+32768)/16384:0;
             const i32 glow=clamp((vocal_effort*weight/32768)*(5+flicker)/32768+pulse/256,0,10);

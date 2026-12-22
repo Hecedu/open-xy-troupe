@@ -35,19 +35,34 @@ def main():
     require(load('generate_panel').generate() == panel, 'Exact artwork regeneration')
     require(len(panel.encode()) <= 128 * 1024, 'Artwork fits the SDK limit')
     ids = [int(number) for number in re.findall(r'id="troupe_node_(\d+)"', panel)]
-    require(sorted(ids) == list(range(221)), 'Every native node has exactly one authored path')
+    require(sorted(ids) == list(range(216)), 'Every native node has exactly one authored path')
     art = json.loads((FOLDER / 'panel_templates.json').read_text())
     require(load('authoring/draw_characters').templates(art) == art, 'Exact character drawing regeneration')
     for body in art['bodies']:
         commands = re.findall(r'[ML](-?[\d.]+) (-?[\d.]+)', body)
         require(len(commands) <= 101 and body.count('M') <= 22, 'Each figure stays within its drawing budget')
         require(max(float(y) for _, y in commands) == 29, 'Every figure stands on the same ground line')
-    # Filling the figures leaves their line art exactly as authored.
-    for template in art['bodies'] + [art['face']] + art['mouths'] + [art['closed_eyes'], art['projection']]:
+    for template in art['mouths'] + [art['closed_eyes'], art['projection']]:
         outline = re.search(r' d="[^"]*"', template).group(0)
         require(panel.count(outline + ' fill="none"') == 5, 'Line art is unchanged and stays unfilled')
-    require(len(re.findall(r'<path [^>]*fill="#000000" stroke="#000000" stroke-width="0.55"/>', panel)) == 5 * 11,
-            'One black fill under every head and silhouette, no wider than its line art')
+
+    # A figure is one filled outline plus open lines: between them they hold
+    # every stroke of its body and face once, whichever way round it is drawn.
+    def strokes(*paths):
+        found = []
+        for path in paths:
+            for part in re.search(r' d="M([^"]*)"', path).group(1).split('M'):
+                run = tuple(tuple(map(float, p.split())) for p in part.strip().rstrip('Z').strip().split('L'))
+                found.append((min(run, run[::-1]), part.strip().endswith('Z')))
+        return sorted(found)
+    nodes = {int(number): path for path, number in re.findall(r'(<path [^>]*id="troupe_node_(\d+)"[^>]*>)', panel)}
+    for singer in range(5):
+        for look, body in enumerate(art['bodies']):
+            lines, solid = nodes[85 + singer * 10 + look], nodes[166 + singer * 10 + look]
+            require('fill="none"' in lines and 'fill="#000000"' in solid, 'The outline is filled and the open lines are not')
+            require(strokes(lines, solid) == strokes(body, art['face']), 'A figure keeps every authored stroke')
+        require(art['head'] in nodes[151 + singer] and 'fill="#000000" stroke="#000000"' in nodes[151 + singer],
+                'Black lies under every neck')
     palette = [line for line in panel.splitlines() if 'id="troupe_palette_' in line]
     require(len(palette) == 16 and all('stroke-width="0.55"' in line for line in palette),
             'Every shade draws the characters at the same light line weight')

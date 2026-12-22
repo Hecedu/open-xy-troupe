@@ -13,13 +13,14 @@ const unsigned open_eyes_node=body_node+display_singers*voice_count;
 const unsigned closed_eyes_node=open_eyes_node+display_singers;
 const unsigned projection_node=closed_eyes_node+display_singers;
 const unsigned background_node=projection_node+display_singers;
-const unsigned face_node=background_node+1;
+// Black under each figure's head, neck and chest, where its outlines leave gaps.
+const unsigned head_fill_node=background_node+1;
 // Each figure's spotlight: a beam from the top of the stage and its pool on the floor.
-const unsigned beam_node=face_node+display_singers;
+const unsigned beam_node=head_fill_node+display_singers;
 const unsigned pool_node=beam_node+display_singers;
-// Black fills under each figure's line art: its head and neck, then one per silhouette.
-const unsigned head_fill_node=pool_node+display_singers;
-const unsigned body_fill_node=head_fill_node+display_singers;
+// Each figure is one filled outline, its face included, so a step of the
+// carousel redraws few parts. body_node holds the open lines that cannot fill.
+const unsigned body_fill_node=pool_node+display_singers;
 using Frame = opxy::draw::Frame<0,0,body_fill_node+display_singers*voice_count,0,16>;
 struct DisplayState {
     opxy::draw::NoteTracker notes;
@@ -30,5 +31,7 @@ struct DisplayState {
     opxy::u32 turn_initialized, turn_track;
     opxy::u32 startup_track, startup_initialized;
     opxy::i32 startup_age;
+    // Milliseconds in Q10 since the figures last travelled; the spotlights return with it.
+    opxy::i32 settled_age;
 };
 }
