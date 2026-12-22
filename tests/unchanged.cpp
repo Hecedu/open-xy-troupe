@@ -2,7 +2,7 @@
 // Change it only with the sound. This one is the even-work engine's: against the
 // one before it, every wave is bit for bit the same and held notes match within
 // 0.4 dB in every band. The breath comes from a table, drift draws other random
-// steps, and a wave never heard before arrives up to four callbacks later.
+// steps, and a wave never heard before arrives up to six callbacks later.
 #include "engine.cpp"
 #include <cstdio>
 #include <cstring>

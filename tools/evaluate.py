@@ -17,6 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 BLOCKS, CASES = 862, 80
+NOTES = [note for _ in range(10) for note in (36, 54, 72, 90) for _ in range(2)]  # render_cases.cpp
 
 
 def build(source, include, sdk, out, cxx):
@@ -30,16 +31,23 @@ def render(binary, moving):
     return np.frombuffer(raw, dtype='<i2').reshape(CASES, BLOCKS * 64).astype(np.float64)
 
 
-def decibels(error, reference):
-    return 10 * np.log10(np.maximum((error ** 2).sum(-1), 1e-9) / (reference ** 2).sum(-1))
+def harmonic_differences(a, b, floor_db):
+    """Level differences, in dB, of every harmonic within floor_db of its note's loudest.
 
-
-def harmonic_difference(a, b, floor_db=-30):
-    """Magnitude differences, in dB, of spectral peaks within floor_db of each case's loudest."""
-    window = np.hanning(a.shape[-1])
-    x, y = np.abs(np.fft.rfft(a * window)), np.abs(np.fft.rfft(b * window))
-    strong = x >= x.max(-1, keepdims=True) * 10 ** (floor_db / 20)
-    return np.abs(20 * np.log10(np.maximum(y[strong], 1e-9) / x[strong]))
+    The engines draw their pitch drift and breath from different random paths,
+    so samples cannot be compared one by one. Each harmonic's energy is summed
+    over the half harmonic on either side of it, which drift never leaves.
+    """
+    window, frequencies = np.hanning(a.shape[-1]), np.fft.rfftfreq(a.shape[-1], 1 / 44100)
+    result = []
+    for x, y, note in zip(a, b, NOTES):
+        fundamental = 440 * 2 ** ((note - 69) / 12)
+        number = np.floor(frequencies / fundamental + .5).astype(int)
+        most = min(40, int(18000 / fundamental))
+        energy = [np.bincount(number, np.abs(np.fft.rfft(case * window)) ** 2)[1:most + 1] for case in (x, y)]
+        strong = energy[0] >= energy[0].max() * 10 ** (floor_db / 10)
+        result.append(np.abs(10 * np.log10(energy[1][strong] / energy[0][strong])))
+    return np.concatenate(result)
 
 
 SCENARIOS = (('new note, A3, default controls', ['57']),
@@ -93,21 +101,17 @@ def main():
     report = {}
     for name, moving in (('held', False), ('moving', True)):
         a, b = render(theirs, moving), render(ours, moving)
-        # The reference plays its nearest lead anchor for the first ~30 ms,
-        # this engine the exact wave; compare the note bodies separately.
-        body = slice(4410, None)
-        whole, settled = decibels(b - a, a), decibels(b[:, body] - a[:, body], a[:, body])
+        # Onsets differ by design: compare what each note settles to.
+        body = slice(22050, None)
         level = 20 * np.log10(np.sqrt((b[:, body] ** 2).mean(-1)) / np.sqrt((a[:, body] ** 2).mean(-1)))
         report[name] = dict(
             cases=CASES,
-            whole_error_db=dict(median=float(np.median(whole)), p95=float(np.percentile(whole, 95)), worst=float(whole.max())),
-            body_error_db=dict(median=float(np.median(settled)), p95=float(np.percentile(settled, 95)), worst=float(settled.max())),
-            body_level_db=dict(median=float(np.median(level)), worst=float(np.abs(level).max())),
+            level_db=dict(median=float(np.median(np.abs(level))), worst=float(np.abs(level).max())),
             peak=dict(reference=float(np.abs(a).max()), spectral=float(np.abs(b).max())))
-        if not moving:
-            difference = harmonic_difference(a[:, 22050:], b[:, 22050:])
-            report[name]['strong_harmonic_db'] = dict(median=float(np.median(difference)),
-                                                      p95=float(np.percentile(difference, 95)), worst=float(difference.max()))
+        for floor in (-30, -50):
+            difference = harmonic_differences(a[:, body], b[:, body], floor)
+            report[name][f'harmonics_within_{-floor}_db'] = dict(
+                median=float(np.median(difference)), p99=float(np.percentile(difference, 99)), worst=float(difference.max()))
         write_wav(arguments.out / f'{name}-bank.wav', a)
         write_wav(arguments.out / f'{name}-spectral.wav', b)
         write_wav(arguments.out / f'{name}-ab.wav', [x for pair in zip(a[::8], b[::8]) for x in pair])

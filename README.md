@@ -64,15 +64,20 @@ wider than before, because of the choir.
 
 | | 1.0.1 | 1.1.0 |
 | --- | --- | --- |
-| Troupe on the SDK memory meter | 973.9 KiB | 192.8 KiB |
-| Stored voice data | 876,912 bytes | 63,322 bytes |
-| Shared audio state | 82,448 bytes | 75,244 bytes |
+| Troupe on the SDK memory meter | 973.9 KiB | 172.3 KiB |
+| Stored voice data | 876,912 bytes | 67,380 bytes |
+| Shared audio state | 82,448 bytes | 51,192 bytes |
 
-The voices themselves sound nearly identical. Before the choir, over 80 held notes
-(ten voices, four octaves, with and without Cast), the output differs from 1.0.1 by −52.1 dB (median) and −47.5 dB (worst),
-levels agree within 0.013 dB and strong harmonics within 0.19 dB. With Vowel and
-Effort moving the difference is −53.3 dB (median), −48.3 dB (worst). Onset and
-morph timing are unchanged.
+The voices themselves sound nearly identical. Before the choir, over 80 notes (ten
+voices, four octaves, with and without Cast), levels agree with 1.0.1 within
+0.03 dB held and 0.08 dB with Vowel and Effort moving. Harmonics within 30 dB of a
+note's loudest differ by 0.03 dB (median) and 0.8 dB (worst); `tools/evaluate.py`
+measures this. Pitch drift and breath follow other random paths.
+
+Some timing changed, to even out the CPU load. The first time a wave is needed, a
+new note's full tone arrives up to 12 ms later than in 1.0.1; after that it starts
+at once. Low notes with Cast raised take up to 46 ms to follow a control instead of
+23 ms.
 
 CPU cost is measured on hardware for each release commit and published in its
 [catalog entry](https://github.com/etcetc000/open-xy/blob/main/catalog/machines.json).
