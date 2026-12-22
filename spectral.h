@@ -18,7 +18,6 @@ const opxy::u32 bank_pitch[29]={3185014,3787642,4504291,5356535,6370029,7575284,
 // Right shifts of negative values round toward minus infinity on every
 // supported target; the rounding constants below rely on it.
 static_assert((-3>>1)==-2,"Arithmetic signed right shift required");
-const unsigned build_done=8;
 // The transform works on complex values as pairs of 16-bit halves in one word,
 // real part low, so a table under construction must be word aligned.
 typedef opxy::u32 __attribute__((may_alias)) Pair;
@@ -27,29 +26,31 @@ typedef opxy::i16 __attribute__((vector_size(4))) Halves;
 // leaves 16 bits (tests/spectral.cpp).
 inline Halves halves(opxy::u32 pair){return reinterpret_cast<Halves>(pair);}
 inline opxy::u32 word(Halves pair){return reinterpret_cast<opxy::u32>(pair);}
-// Work in units of about four device instructions, by step.
-const unsigned work_harmonic=3, work_stream=8, work_rotate=6, work_first=7, work_butterfly=5, work_clear=70, work_fade=304;
+// What the streams of one key have in common.
+struct StreamWeights { opxy::u32 corner[4], group[2], table; };
+inline StreamWeights stream_weights(const WaveKey& key){
+    const opxy::u32 amount=(key.type>>8)*128,companion=(amount*9830+32768)>>16;
+    const opxy::u32 pitch=key.pitch_mix*128,vowel=key.vowel_mix,both=(pitch*vowel+16384)>>15;
+    const StreamWeights weights={{32768-pitch-vowel+both,vowel-both,pitch-both,both},{32768-4*companion,companion},key.pitch*5+key.vowel};
+    return weights;
+}
 // One pitch/vowel corner of one Cast member. Zero gain means no contribution;
 // corner tables beyond the last anchor are never addressed with weight.
-inline opxy::u32 stream_gain(const WaveKey& key,unsigned index,unsigned& table){
-    const opxy::u32 amount=(key.type>>8)*128;
-    const opxy::u32 companion=(amount*9830+32768)>>16;
-    const opxy::u32 group=index>>2?companion:32768-4*companion;
-    const opxy::u32 pitch=key.pitch_mix*128,vowel=key.vowel_mix,both=(pitch*vowel+16384)>>15;
-    const unsigned corner_index=index&3;
-    const opxy::u32 corner=corner_index==0?32768-pitch-vowel+both:corner_index==1?vowel-both:corner_index==2?pitch-both:both;
+inline opxy::u32 stream_gain(const WaveKey& key,const StreamWeights& weights,unsigned index,unsigned& table){
+    const opxy::u32 group=weights.group[index>>2?1:0],corner=weights.corner[index&3];
     if(!group||!corner)return 0;
     const opxy::u32 weight=(group*corner+16384)>>15;
-    table=(cast_members[key.type&255][index>>2]*29+key.pitch+(corner_index>>1))*5+key.vowel+(corner_index&1);
-    return (spectral_gain[table]*weight+16384)>>15;
+    table=cast_members[key.type&255][index>>2]*145+weights.table+((index>>1)&1)*5+(index&1);
+    return (spectral_wave[table][1]*weight+16384)>>15;
 }
 // step^2 * gain keeps every weighted sum below 2^31 (checked by the generator).
 inline unsigned accumulate(opxy::i32* spectrum,unsigned table,opxy::u32 gain){
-    const opxy::u8* steps=spectral_bytes+spectral_offset[table];
-    const unsigned count=spectral_count[table];
+    const opxy::u8* steps=spectral_bytes+spectral_wave[table][0];
+    const unsigned count=spectral_wave[table][2];
     for(unsigned h=0;h<count;++h){
-        const opxy::u32 step=steps[h];
-        spectrum[h]+=static_cast<opxy::i32>(step*step*gain);
+        // Both products fit 16 by 16 bits, which the device multiplies at once.
+        const opxy::u16 square=static_cast<opxy::u16>(static_cast<opxy::u32>(steps[h])*steps[h]);
+        spectrum[h]+=static_cast<opxy::i32>(static_cast<opxy::u32>(square)*static_cast<opxy::u16>(gain));
     }
     return count;
 }
@@ -73,112 +74,121 @@ inline opxy::u32 turned(opxy::u32 pair){
     return opxy::q15::pack(opxy::q15::subtract_wrapped(0,opxy::q15::high(pair)),opxy::q15::low(pair));
 }
 // The first two radix-2 passes use only the rotations 1 and j.
-inline void first_passes(opxy::i16* z,unsigned from,unsigned to){
-    Pair* p=reinterpret_cast<Pair*>(z)+4*from;
-    for(unsigned n=from;n<to;++n,p+=4){
+inline void first_passes(Pair* p,unsigned groups){
+    for(;groups;--groups,p+=4){
         const Halves p0=halves(p[0]),p1=halves(p[1]),p2=halves(p[2]),p3=halves(p[3]);
         const Halves a=p0+p1,b=p0-p1,c=p2+p3,d=halves(turned(word(p2-p3)));
         p[0]=word(a+c);p[2]=word(a-c);p[1]=word(b+d);p[3]=word(b-d);
     }
 }
-// Butterflies [from,to) of one pass, counted group by group. half = 1<<pass.
-inline void butterflies(opxy::i16* z,unsigned pass,unsigned from,unsigned to){
-    const unsigned half=1u<<pass,step=128u>>pass;
-    while(from<to){
-        const unsigned column=from&(half-1);
-        unsigned run=half-column;
-        if(run>to-from)run=to-from;
-        Pair* a=reinterpret_cast<Pair*>(z)+((from>>pass)<<(pass+1))+column;
-        Pair* b=a+half;
-        const opxy::i16* sinus=sine+column*step;
-        from+=run;
-        for(;run;--run,sinus+=step){
-            const opxy::u32 value=*b;
-            const Halves turn=halves(opxy::q15::multiply_pair(value,sinus[64]))+halves(turned(opxy::q15::multiply_pair(value,sinus[0])));
-            const Halves base=halves(*a);
-            *a++=word(base+turn);*b++=word(base-turn);
-        }
+// `run` butterflies between two halves of one group, from the turn at `turn`.
+__attribute__((noinline)) void butterflies(Pair* a,unsigned half,const Pair* turn,unsigned run){
+    Pair* b=a+half;
+    for(;run;--run){
+        const opxy::u32 value=*b,by=*turn++;
+        const Halves turn_by=halves(opxy::q15::multiply_pair(value,opxy::q15::low(by)))+halves(turned(opxy::q15::multiply_pair(value,opxy::q15::high(by))));
+        const Halves base=halves(*a);
+        *a++=word(base+turn_by);*b++=word(base-turn_by);
     }
 }
 // The most harmonics any wave from this pitch anchor up holds.
 const opxy::u8 harmonic_limit[29]={127,127,127,127,127,125,109,99,91,69,64,64,50,39,33,32,32,23,17,17,17,13,9,9,9,7,5,5,2};
-// Work per callback. A new note's anchor is ready by its sixth callback, 9 ms
-// into its onset, and a morph by its sixteenth. The first callback of a new
-// note already sets the note up, and the last one also starts the fade to the
-// finished wave, so they prepare nothing and less: the worst block decides
-// how many voices fit.
-const unsigned cold_callbacks=6, morph_callbacks=16;
-const unsigned cold_cursor=(256+cold_callbacks-1)/cold_callbacks, morph_cursor=256/morph_callbacks;
-inline unsigned build_total(const WaveKey& key){
-    const unsigned harmonics=harmonic_limit[key.pitch];
-    const unsigned streams=key.type>>8?20:key.pitch_mix||key.vowel_mix?4:1;
-    return 20*2+streams*(work_stream+work_harmonic*harmonics)+work_clear+work_rotate*harmonics+32*work_first+6*64*work_butterfly;
-}
-inline unsigned build_cold(const WaveKey& key){return build_total(key)*13/64+work_fade/5;}
-inline unsigned build_morph(const WaveKey& key){return (build_total(key)+work_fade)/16+1;}
-inline void build_begin(RenderVoice& state){
-    state.build_stage=state.build_position=state.build_harmonics=0;
-    for(unsigned i=0;i<128;++i)state.spectrum[i]=0;
-}
-// Advance the preparation of `key` into `z` by about `work` units, each step
-// started finishing. The table is private scratch until this returns true.
-inline bool build_step(RenderVoice& state,const WaveKey& key,opxy::i16* z,unsigned work){
-    opxy::i32 left=static_cast<opxy::i32>(work);
-    const auto share=[&](unsigned remaining,unsigned cost){
-        const unsigned fits=(static_cast<unsigned>(left)+cost-1)/cost;
-        const unsigned run=remaining<fits?remaining:fits;
-        left-=static_cast<opxy::i32>(run*cost);
-        return run;
+// Preparation goes in pieces of known cost, in device cycles with the memory
+// each one fetches. The worst block decides how many voices fit, so a callback
+// takes whole pieces up to its budget: how long a wave takes depends on its
+// harmonics, how much a callback does hardly ever.
+const int cost_clear=350, cost_stream=260, cost_harmonic=10, cost_spread=1050, cost_rotate=60, cost_eighth=620, cost_join=360, cost_half=950;
+// Each stage a callback works in fetches its own code and tables.
+const int cost_resume=280;
+const unsigned rotate_run=8;
+// A note waiting for its first wave prepares it sooner than one that morphs.
+const int cold_budget=2900, morph_budget=2600;
+// A morph never takes fewer callbacks than this, prepared or not.
+const unsigned morph_callbacks=16;
+enum BuildStage : opxy::u32 { build_clear, build_streams, build_spread, build_rotate, build_eighths, build_joins, build_halves, build_done };
+inline void build_begin(RenderVoice& state){state.build_stage=build_clear;state.build_position=state.build_harmonics=0;}
+// Advance the preparation of `key` into `z`. The table is private scratch
+// until this returns true.
+__attribute__((noinline)) bool build_step(RenderVoice& state,const WaveKey& key,opxy::i16* z,int budget){
+    Pair* const words=reinterpret_cast<Pair*>(z);
+    int left=budget-cost_resume;
+    // Whether the callback still takes a piece of this cost.
+    const auto take=[&](int cost){
+        if(cost>left&&left<budget-cost_resume)return false;
+        left-=cost;
+        return true;
     };
-    if(state.build_stage==0){
+    const auto next=[&](BuildStage stage){state.build_stage=stage;state.build_position=0;left-=cost_resume;};
+    opxy::u32 position=state.build_position;
+    if(state.build_stage==build_clear){
+        const unsigned most=harmonic_limit[key.pitch];
+        for(unsigned i=0;i<most;++i)state.spectrum[i]=0;
+        left-=cost_clear;
+        next(build_streams);
+    }
+    if(state.build_stage==build_streams){
         const unsigned streams=key.type>>8?20:4;
-        while(state.build_position<streams){
-            if(left<=0)return false;
+        const StreamWeights weights=stream_weights(key);
+        for(;position<streams;++position){
             unsigned table=0;
-            const opxy::u32 gain=stream_gain(key,state.build_position,table);
-            left-=2;
-            if(gain){
-                const unsigned count=accumulate(state.spectrum,table,gain);
-                if(count>state.build_harmonics)state.build_harmonics=count;
-                left-=static_cast<opxy::i32>(work_stream+work_harmonic*count);
-            }
-            ++state.build_position;
+            const opxy::u32 gain=stream_gain(key,weights,position,table);
+            if(!gain){left-=cost_stream/8;continue;}
+            const int cost=cost_stream+cost_harmonic*spectral_wave[table][2];
+            if(!take(cost)){state.build_position=position;return false;}
+            const unsigned count=accumulate(state.spectrum,table,gain);
+            if(count>state.build_harmonics)state.build_harmonics=count;
         }
-        if(left<=0)return false;
-        Pair* const words=reinterpret_cast<Pair*>(z);
+        next(build_spread);position=0;
+    }
+    if(state.build_stage==build_spread){
+        if(!take(cost_spread))return false;
         for(unsigned i=0;i<128;++i)words[i]=0;
-        left-=static_cast<opxy::i32>(work_clear);
-        state.build_stage=1;state.build_position=0;
+        next(build_rotate);
     }
-    if(state.build_stage==1){
-        if(left<=0)return false;
-        const unsigned run=share(state.build_harmonics-state.build_position,work_rotate);
-        rotate(state.spectrum,z,key.type&255,state.build_position,state.build_position+run);
-        state.build_position+=run;
-        if(state.build_position<state.build_harmonics)return false;
-        state.build_stage=2;state.build_position=0;
+    if(state.build_stage==build_rotate){
+        while(position<state.build_harmonics){
+            unsigned to=position+rotate_run;
+            if(to>state.build_harmonics)to=state.build_harmonics;
+            if(!take(cost_rotate*static_cast<int>(to-position))){state.build_position=position;return false;}
+            rotate(state.spectrum,z,key.type&255,position,to);
+            position=to;
+        }
+        next(build_eighths);position=0;
     }
-    if(state.build_stage==2){
-        if(left<=0)return false;
-        const unsigned run=share(32-state.build_position,work_first);
-        first_passes(z,state.build_position,state.build_position+run);
-        state.build_position+=run;
-        if(state.build_position<32)return false;
-        state.build_stage=3;state.build_position=0;
+    // The transform's first four passes stay inside an eighth of the table, so
+    // each eighth goes through all four before the next: the device fetches it
+    // once. Three more passes join the eighths.
+    const Pair* const turns=reinterpret_cast<const Pair*>(spectral_turn);
+    if(state.build_stage==build_eighths){
+        for(;position<8;++position){
+            if(!take(cost_eighth)){state.build_position=position;return false;}
+            Pair* const eighth=words+16*position;
+            first_passes(eighth,4);
+            butterflies(eighth,4,turns,4);butterflies(eighth+8,4,turns,4);
+            butterflies(eighth,8,turns+4,8);
+        }
+        next(build_joins);position=0;
     }
-    while(state.build_stage<build_done){
-        if(left<=0)return false;
-        const unsigned run=share(64-state.build_position,work_butterfly);
-        butterflies(z,state.build_stage-1,state.build_position,state.build_position+run);
-        state.build_position+=run;
-        if(state.build_position<64)return false;
-        ++state.build_stage;state.build_position=0;
+    if(state.build_stage==build_joins){
+        for(;position<4;++position){
+            if(!take(cost_join)){state.build_position=position;return false;}
+            butterflies(words+32*position,16,turns+12,16);
+        }
+        next(build_halves);position=0;
+    }
+    if(state.build_stage==build_halves){
+        for(;position<4;++position){
+            if(!take(cost_half)){state.build_position=position;return false;}
+            if(position<2)butterflies(words+64*position,32,turns+28,32);
+            else butterflies(words+32*(position-2),64,turns+60+32*(position-2),32);
+        }
+        next(build_done);
     }
     return true;
 }
 // Whole preparation at once: offline checks and tools only.
 inline void build_wave(RenderVoice& state,const WaveKey& key,opxy::i16* z){
     build_begin(state);
-    while(!build_step(state,key,z,1u<<20)){}
+    while(!build_step(state,key,z,1<<20)){}
 }
 }

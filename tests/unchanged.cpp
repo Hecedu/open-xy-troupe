@@ -1,7 +1,8 @@
 // Everything the voices and the choir output, against a frozen fingerprint.
-// Change it only with the sound. This one is the under-budget engine's: against
-// the loops before it, held waves differ by -58 dB (median), the breath draws
-// other noise, and a wave never heard before arrives two callbacks later.
+// Change it only with the sound. This one is the even-work engine's: against the
+// one before it, every wave is bit for bit the same and held notes match within
+// 0.4 dB in every band. The breath comes from a table, drift draws other random
+// steps, and a wave never heard before arrives up to four callbacks later.
 #include "engine.cpp"
 #include <cstdio>
 #include <cstring>
@@ -42,6 +43,6 @@ int main(){
         }
     }
     std::printf("output fingerprint %016llx\n",hash);
-    if(hash!=0xc83db5f4b8c59ae5ull){std::printf("FAIL: the sound changed\n");return 1;}
+    if(hash!=0x7119414074a8e224ull){std::printf("FAIL: the sound changed\n");return 1;}
     std::printf("PASS: 72 scenes of voices and choir match the frozen sound sample for sample.\n");
 }

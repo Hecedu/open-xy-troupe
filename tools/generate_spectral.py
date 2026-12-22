@@ -40,16 +40,22 @@ def generate():
               '// gain, and each character\'s phase guide folded into the half-size spectrum.\n'
               f'const unsigned spectral_tables={model.TABLES};\n'
               f'const opxy::u8 spectral_bytes[{len(payload)}]={{\n{rows(payload, 32)}}};\n'
-              f'const opxy::u16 spectral_offset[{model.TABLES}]={{\n{rows(offsets)}}};\n'
-              f'const opxy::u16 spectral_gain[{model.TABLES}]={{\n{rows(gain)}}};\n'
-              f'const opxy::u8 spectral_count[{model.TABLES}]={{\n{rows(count, 32)}}};\n'
+              '// Read together, so kept together: where a wave\'s steps begin, its gain, how many.\n'
+              f'const opxy::u16 spectral_wave[{model.TABLES}][3]={{\n'
+              + ''.join(','.join('{%d,%d,%d}' % (offsets[at], gain[at], count[at]) for at in range(first, first + 5)) + ',\n'
+                        for first in range(0, model.TABLES, 5)) + '};\n'
               f'alignas(4) const opxy::i16 spectral_twist[{model.TYPES}][127][4]={{\n'
               + ''.join('{' + ','.join('{' + ','.join(map(str, m.twist[kind, h].tolist())) + '}'
                                        for h in range(1, 128)) + '},\n' for kind in range(model.TYPES))
               + '};\n'
               f'const opxy::u8 spectral_bin[127][2]={{\n'
-              + ','.join('{%d,%d}' % tuple(m.bins[h].tolist()) for h in range(1, 128)) + '\n};\n')
-    constant = len(payload) + model.TABLES * 5 + model.TYPES * 127 * 8 + 127 * 2
+              + ','.join('{%d,%d}' % tuple(m.bins[h].tolist()) for h in range(1, 128)) + '\n};\n'
+              '// The transform\'s turns, cosine then sine, pass by pass: 4, 8, 16, 32 and 64.\n'
+              f'alignas(4) const opxy::i16 spectral_turn[124][2]={{\n'
+              + ''.join(','.join('{%d,%d}' % (model.SINE[64 + n * (128 // half)], model.SINE[n * (128 // half)])
+                                 for n in range(half)) + ',\n' for half in (4, 8, 16, 32, 64))
+              + '};\n')
+    constant = len(payload) + model.TABLES * 6 + model.TYPES * 127 * 8 + 127 * 2 + 124 * 4
     report = dict(schema=1, format='sqrt8-harmonics/1', tables=model.TABLES, frames=model.FRAMES,
                   cutoff_db=model.CUTOFF_DB, harmonic_bytes=len(payload), constant_bytes=constant,
                   maximum_harmonics=int(count.max()), mean_harmonics=round(float(count.mean()), 3),

@@ -14,7 +14,7 @@ struct Stage{
     void run(opxy::i32* sum){troupe::track_process(state,shared,0,sum,parameters,1);}
 };
 int main(){
-    static_assert(sizeof(troupe::TrackState)==2088,"declared stage size");
+    static_assert(sizeof(troupe::TrackState)==2232,"declared stage size");
     opxy::i32 sum[128],kept[128];unsigned random=1;
     const auto noise=[&](double peak){random=random*1664525u+1013904223u;return static_cast<opxy::i32>((static_cast<double>(random>>8)/8388608.0-1)*peak);};
     {Stage s(0);for(int b=0;b<200;++b){for(int i=0;i<128;++i)kept[i]=sum[i]=noise(2147483000.0);s.run(sum);if(std::memcmp(sum,kept,sizeof sum))fail("zero Cast is not exact");}}

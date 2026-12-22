@@ -4,7 +4,7 @@
 #include "engine.cpp"
 static void require(bool ok,const char* message){if(!ok){std::fprintf(stderr,"FAIL: %s\n",message);std::exit(1);}}
 static_assert(troupe::active_notes==24,"Retain the 24-note renderer");
-static_assert(sizeof(troupe::RenderVoice)==720&&sizeof(troupe::Shared)==51128,"One harmonic accumulator per note plus the fixed set of shared waves");
+static_assert(sizeof(troupe::RenderVoice)==720&&sizeof(troupe::Shared)==51192,"One harmonic accumulator per note plus the fixed set of shared waves");
 int main(){
     using namespace troupe;
     int previous=-1;
@@ -31,12 +31,12 @@ int main(){
             parameters[1]=1252698794;parameters[2]=b<128?static_cast<int>(b*2147483647LL/127):static_cast<int>((255-b)*2147483647LL/127);parameters[3]=1073741824;
             std::fill(pitch,pitch+64,bank_pitch[8+n%12]);
             auto* state=shared.voices.get(id+1,voices[id].lease);require(state!=nullptr,"All held note leases survive Ensemble ramps");
-            const unsigned before=state->cursor;const bool building=state->building;const bool cold=state->active==2;
+            const unsigned before=state->cursor;const bool building=state->building;
             render(voices[id],shared,id+1,output,parameters,pitch);
-            if(state->cursor&&state->cursor!=before){require((building&&state->cursor==std::min(256u,before+(cold?cold_cursor:morph_cursor)))||(!building&&state->cursor==(cold?cold_cursor:morph_cursor)),"Fixed six-callback cold / sixteen-callback morph windows");++build_blocks;}
+            if(state->cursor&&state->cursor!=before){require((building?state->cursor==before+1:state->cursor==1)&&state->cursor<=34,"Preparation moves on every callback and stays inside its window");++build_blocks;}
             for(int sample:output)require(sample>=-805306368&&sample<=805306368,"Normalized output through Ensemble rise and fall");
         }
     }
     require(build_blocks>5000,"Sustained multi-note vowel building exercised");
-    std::puts("PASS: monotonic bounded vowel curve, exact authored anchors, 1/2/4/8/12/24-note Ensemble ramps, fixed sixteen-callback morph window and headroom.");
+    std::puts("PASS: monotonic bounded vowel curve, exact authored anchors, 1/2/4/8/12/24-note Ensemble ramps, bounded morph window and headroom.");
 }

@@ -7,21 +7,24 @@ const unsigned max_singers=1, active_notes=24;
 // No pointers in persistent state: identical layout in native and browser builds.
 struct WaveKey { opxy::u32 type, pitch, pitch_mix, vowel, vowel_mix; };
 struct RenderVoice {
-    // Weighted harmonic sums of the wave being prepared; see spectral.h.
-    opxy::i32 spectrum[128];
-    WaveKey current, target;
-    // The controls `wanted` was worked out from: it only changes with them.
-    opxy::u32 seen_pitch; opxy::i32 seen[3];
-    WaveKey wanted;
-    opxy::u32 build_stage, build_position, build_harmonics;
-    opxy::u32 phase[1], random, noise, initialized, active, building, cursor, fade, age, cached_build, build_work;
+    // What every block reads or writes comes first and together: the device
+    // fetches each 32 bytes of it anew every block.
+    opxy::u32 seen_pitch; opxy::i32 seen[3]; // The controls `wanted` was worked out from.
+    opxy::u32 vibrato_rate; opxy::i32 vibrato_goal, air_goal; // Of its character.
+    opxy::u32 stale; // `wanted` may differ from the wave sounding.
+    opxy::u32 phase[1], random, noise, initialized, active, building, fade;
     opxy::i32 gains[1], lowpass, effort;
-    // Two dormant companion timers retain the approved shared PRNG schedule.
-    opxy::u32 vibrato_phase[1], drift_wait[1], companion_drift_wait[2];
+    opxy::i32 voice_gain, breath_gain; // Where the last block's ramps ended.
+    opxy::u32 vibrato_phase[1], drift_wait[1];
     opxy::i32 drift[1], drift_target[1], pitch_offset[1];
     opxy::u32 attack_phase, attack_step, vibrato_wait, vibrato_envelope, vibrato_fade_step;
-    opxy::i32 vibrato_depth;
-    opxy::i32 air_low, air_floor, air_gain;
+    opxy::i32 vibrato_depth, air_gain;
+    // Only while a wave changes.
+    WaveKey wanted, current, target;
+    opxy::u32 cursor, cached_build, // Callbacks since a change began; its wave is finished.
+              build_stage, build_position, build_harmonics;
+    // Weighted harmonic sums of the wave being prepared; see spectral.h.
+    opxy::i32 spectrum[128];
 };
 // Per-stock-handle continuity survives eviction from the shared render pool.
 // Samples are stored as output words, never as a pointer to
@@ -44,15 +47,17 @@ struct PreparedCache {
     WaveTag tags[wave_entries];
     opxy::u8 used[active_notes][2]; // Entry plus one, or 0, by render state.
     opxy::u8 holders[wave_entries]; // How many of those name each entry.
+    opxy::u8 marks[wave_entries]; // A byte of each finished wave's tag, never 0, or 0: what a search reads.
     opxy::u32 next;
 };
 // One choir line per instrument track (choir.h): the track's sum at 16 bits.
 const unsigned choir_frames=1024;
 struct TrackState {
-    opxy::i16 line[choir_frames+2]; // One repeated sample and one of padding.
-    opxy::i32 delay[4], mix;
+    // Its first block repeats after its last, so a block's reading never wraps.
+    alignas(4) opxy::i16 line[choir_frames+66];
+    opxy::i32 delay[4], step[4], mix; // Q16 frames, and how far each moves per frame.
     opxy::u32 write, slow, fast;
-    opxy::u32 quiet; // Blocks of silence written to the line, up to all of it.
+    opxy::u32 quiet; // Blocks of silence last written to the line, up to all of it.
 };
 struct Shared { opxy::LeasePool<RenderVoice,active_notes> voices; PreparedCache prepared; };
 }

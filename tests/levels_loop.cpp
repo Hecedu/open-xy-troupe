@@ -24,7 +24,7 @@ int main(){
             render(voices[id],shared,id+1,out,p,pitch);
             if(state->active==2){
                 require(loop==0,"Repeating bars never prepare their initial waves again");
-                require(state->cursor==std::min(256u,(block+1)*cold_cursor)&&block<cold_callbacks,"A new note's anchor is published at its sixth callback");
+                require(state->cursor==block&&block<=10,"A new note's first wave is ready within ten callbacks of its start");
                 ++cold_blocks;
             }
             if(loop&&block==0){require(state->active==0,"Cached wave is playable immediately");++warm_starts;}
@@ -35,7 +35,7 @@ int main(){
         }
         for(unsigned n=0;n<24;++n){const unsigned id=(n*37+19)%256;destroy(voices[id],shared,id+1);}
     }
-    require(cold_blocks==144&&warm_starts==744,"All cold preparations and repeated starts exercised");
+    require(cold_blocks>=24*5&&cold_blocks<=24*11&&warm_starts==744,"All cold preparations and repeated starts exercised");
     // Every character, vowel, Ensemble endpoint and Effort endpoint retains
     // audible upper octaves after the real onset and table preparation.
     for(unsigned type=0;type<10;++type)for(unsigned vowel=0;vowel<5;++vowel)

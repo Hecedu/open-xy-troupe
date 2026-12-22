@@ -24,11 +24,11 @@ int main(){
                 params[3]=static_cast<int>((block/64%3)*1073741823u);
             }
             const unsigned before=state->cursor;
-            const bool building=state->building;const bool cold=state->active==2;
+            const bool building=state->building;
             render(voices[ids[n]],shared,owner,out,params,pitch);
-            require(state->cursor<=256,"Bounded table cursor");
+            require(state->cursor<=34,"No preparation outlasts its longest window");
             if(state->cursor&&state->cursor!=before){
-                require((building&&state->cursor==std::min(256u,before+(cold?cold_cursor:morph_cursor)))||(!building&&state->cursor==(cold?cold_cursor:morph_cursor)),"Preparation keeps its fixed windows");++built;
+                require(building?state->cursor==before+1:state->cursor==1,"Preparation moves on every callback");++built;
             }
             for(int value:out){require(value>=-805306368&&value<=805306368,"Declared output headroom at all corners");maximum=std::max(maximum,static_cast<unsigned>(std::abs(value)));energy[n]+=static_cast<double>(value)*value;}
         }

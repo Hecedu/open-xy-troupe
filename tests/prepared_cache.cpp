@@ -47,7 +47,7 @@ int main(){
                 for(auto& pair:shared.prepared.used)for(auto name:pair)if(name)++names[name-1];
                 for(unsigned entry=0;entry<wave_entries;++entry)require(names[entry]==shared.prepared.holders[entry],"Holder counts match the notes");
             }
-            if(bar&&block==0)require(state->cached_build&&state->cursor==16,"Warm notes keep their original preparation timeline without preparing again");
+            if(bar&&block==1)require(state->building&&state->cached_build&&state->cursor==1,"Warm notes find their finished wave at their second callback, without preparing again");
             for(int value:out)require(value>=-805306368&&value<=805306368,"Original declared output peak");
         }
     }
