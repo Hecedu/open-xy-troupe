@@ -138,6 +138,7 @@
     "voiceCapacity": 256,
     "sharedBytes": 75052,
     "outputPeakQ31": 805306368,
+    "trackStage": {"stateBytes": 2084, "stateAlignment": 4, "tailFrames": 1024},
     "display": {
       "stateBytes": 64,
       "stateAlignment": 4,

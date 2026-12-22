@@ -38,5 +38,12 @@ struct PreparedCache {
     WaveKey keys[64];
     opxy::u32 count, next;
 };
+// One choir line per instrument track (choir.h): the track's sum at 16 bits.
+const unsigned choir_frames=1024;
+struct TrackState {
+    opxy::i16 line[choir_frames+2]; // One repeated sample and one of padding.
+    opxy::i32 delay[4], mix;
+    opxy::u32 write, slow, fast;
+};
 struct Shared { opxy::LeasePool<RenderVoice,active_notes> voices; PreparedCache prepared; };
 }

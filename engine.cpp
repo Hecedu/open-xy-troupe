@@ -2,6 +2,7 @@
 #include "spectral.h"
 #include "effort.h"
 #include "expression.h"
+#include "choir.h"
 namespace troupe {
 using opxy::u32;
 using opxy::i32;
