@@ -140,7 +140,7 @@ callbacks allocate no memory and perform no I/O, locking or background work.
 | --- | --- |
 | Harmonic magnitudes | 1,450 spectra, 8-bit square-root steps, −54 dB tail cutoff; 45,658 bytes |
 | Offsets, gains, counts, phase and bin tables | 17,664 bytes |
-| Shared audio state | 51,032 bytes |
+| Shared audio state | 51,128 bytes |
 | Choir stage state | 2,088 bytes per instrument track, 16,704 in all |
 | Native voice handle | 16 bytes |
 | Display state | 64 bytes; 216 nodes; no mutable paths |

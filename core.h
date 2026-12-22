@@ -14,7 +14,7 @@ struct RenderVoice {
     opxy::u32 seen_pitch; opxy::i32 seen[3];
     WaveKey wanted;
     opxy::u32 build_stage, build_position, build_harmonics;
-    opxy::u32 phase[1], random, initialized, active, building, cursor, fade, age, cached_build, build_work;
+    opxy::u32 phase[1], random, noise, initialized, active, building, cursor, fade, age, cached_build, build_work;
     opxy::i32 gains[1], lowpass, effort;
     // Two dormant companion timers retain the approved shared PRNG schedule.
     opxy::u32 vibrato_phase[1], drift_wait[1], companion_drift_wait[2];

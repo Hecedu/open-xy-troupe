@@ -51,6 +51,7 @@ inline void begin_sound(RenderVoice& state,u32 owner){
     state.attack_phase=state.attack_step=state.vibrato_wait=state.vibrato_envelope=state.vibrato_fade_step=0;
     state.vibrato_depth=0;state.air_low=state.air_floor=state.air_gain=0;
     state.vibrato_phase[0]=random_word(state.random);
+    state.noise=state.random;
     state.drift_wait[0]=128+(random_word(state.random)&255);
     state.drift[0]=state.drift_target[0]=state.pitch_offset[0]=0;
     for(unsigned j=0;j<2;++j){
@@ -238,17 +239,20 @@ inline i32 update_expression(RenderVoice& state,const CharacterExpression& chara
     return target;
 }
 // Aspiration: white noise through two one-pole filters, along its gain ramp.
+// The noise is the top of a linear congruential sequence, whose weak low bits
+// lie far below what is heard.
 inline void breath_pass(RenderVoice& state,i32* breath,i32 gain,i32 gain_step){
-    u32 random=state.random;
+    u32 noise=state.noise;
     i32 low=state.air_low,floor=state.air_floor;
     for(unsigned i=0;i<64;++i){
-        const i32 white=static_cast<i32>((random_word(random)<<24)>>2)-536870912;
-        low+=(white-low)>>1;
-        floor+=(low-floor)>>3;
+        noise=noise*1664525u+1013904223u;
+        low+=((static_cast<i32>(noise)>>2)-low)>>1;
+        const i32 band=low-floor;
+        floor+=band>>3;
         gain+=gain_step;
-        breath[i]=opxy::q31::multiply(low-floor,gain);
+        breath[i]=opxy::q31::multiply(band-(band>>3),gain);
     }
-    state.random=random;state.air_low=low;state.air_floor=floor;
+    state.noise=noise;state.air_low=low;state.air_floor=floor;
 }
 // Effort's low-pass, the note's gain ramp and the aspiration. Gains here are a
 // quarter of their value, so the declared peak is a quarter of the output's.
