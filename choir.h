@@ -1,7 +1,7 @@
 #pragma once
-#include <opxy/audio.hpp>
-#include <opxy/q31.hpp>
-#include <opxy/q15.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
+#include <opxy/math/Q31.hpp>
+#include <opxy/math/Q15.hpp>
 #include "core.h"
 #include "effort.h"
 #include "sine.h"

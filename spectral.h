@@ -2,7 +2,7 @@
 #include "core.h"
 #include "sine.h"
 #include "cast_members.h"
-#include <opxy/q15.hpp>
+#include <opxy/math/Q15.hpp>
 namespace troupe {
 // Every authored wave is its harmonic magnitudes times one phase guide per
 // character, and Cast is a fixed mix of five characters' magnitudes in the

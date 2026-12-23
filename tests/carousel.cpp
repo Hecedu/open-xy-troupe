@@ -42,9 +42,9 @@ static Stage stage(const troupe::Frame& frame) {
             const opxy::draw::Node& fill=frame.nodes[troupe::body_fill_node+s*troupe::voice_count+look];
             const opxy::draw::Node& head=frame.nodes[troupe::head_fill_node+s];
             require(fill.x==node.x&&fill.y==node.y&&fill.scale==node.scale&&
-                    fill.shade==node.shade&&fill.paint==opxy::draw::stroke,
+                    fill.shade==node.shade&&fill.paint==opxy::draw::Paint::stroke,
                     "A figure's outline and its open lines share one pose and shade");
-            require(hidden(head)||(head.x==node.x&&head.y==node.y&&head.scale==node.scale&&head.paint==opxy::draw::keep),
+            require(hidden(head)||(head.x==node.x&&head.y==node.y&&head.scale==node.scale&&head.paint==opxy::draw::Paint::keep),
                     "The neck's black fill lies exactly under its figure");
         }
         if(result.type[s]==troupe::voice_count)
@@ -60,9 +60,9 @@ static troupe::Frame resting(unsigned place,int vowel,int cast,int effort) {
     troupe::DisplayState state={};troupe::Frame frame={};
     troupe::display_reset(state);
     opxy::draw::Input input=controls(place,vowel,cast,effort);
-    troupe::display(state,input,frame);
+    troupe::display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
     input.elapsed=102;
-    for(unsigned i=0;i<8;++i)troupe::display(state,input,frame);
+    for(unsigned i=0;i<8;++i)troupe::display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
     return frame;
 }
 static bool same(const troupe::Frame& a,const troupe::Frame& b) {
@@ -113,7 +113,7 @@ static unsigned rest_checks() {
             if(step==46)++input.note_serial;
             if(step==70){input.held_notes=0;++input.note_off_serial;}
             if(step==80)input.track=3;
-            troupe::display(state,input,frame);
+            troupe::display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
             troupe_arc::display(before,input,reference);
             require(opxy::draw::valid(frame),"Every resting frame satisfies the drawing contract");
             if(state.startup_age<troupe::startup_end){require(dark(frame),"The entrance waits in the dark");continue;}
@@ -129,9 +129,9 @@ static unsigned turn(unsigned from,unsigned to,int cast,bool singing,unsigned li
     troupe::DisplayState state={};troupe::Frame frame={};
     troupe::display_reset(state);
     opxy::draw::Input input=controls(from,INT_MAX/2,cast,INT_MAX/2);
-    troupe::display(state,input,frame);
+    troupe::display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
     input.elapsed=102;
-    for(unsigned i=0;i<8;++i)troupe::display(state,input,frame);
+    for(unsigned i=0;i<8;++i)troupe::display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
     require(same(frame,resting(from,INT_MAX/2,cast,INT_MAX/2)),"The ring starts at rest");
     if(singing){input.held_notes=1;++input.note_serial;}
     const unsigned lead=troupe::voice_order[to];
@@ -142,7 +142,7 @@ static unsigned turn(unsigned from,unsigned to,int cast,bool singing,unsigned li
     unsigned frames=0,arrived=0;
     for(;frames<200;++frames) {
         const troupe::Frame last=frame;
-        troupe::display(state,input,frame);
+        troupe::display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         const bool stopped=state.turn_velocity==0&&state.turn_position==static_cast<int>(troupe::ring_place[lead])<<20;
         require(stopped||redrawn(frame,last)<=20,"A step of the carousel redraws at most twenty parts");
         require(opxy::draw::valid(frame),"Every frame of a turn satisfies the drawing contract");
@@ -167,7 +167,7 @@ static unsigned turn(unsigned from,unsigned to,int cast,bool singing,unsigned li
     require(arrived!=0&&arrived*8<=limit,"The ring comes to rest in time");
     unsigned pool=light(frame,troupe::pool_node);
     for(unsigned step=0;step<16;++step) {
-        troupe::display(state,input,frame);
+        troupe::display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         require(light(frame,troupe::pool_node)>=pool,"The lights come back steadily");
         pool=light(frame,troupe::pool_node);
     }
@@ -213,12 +213,12 @@ static void spotlight_checks() {
     // A singer sways inside a light that stands still.
     DisplayState state={};troupe::Frame frame={};display_reset(state);
     opxy::draw::Input input=controls(4,INT_MAX/2,INT_MAX,INT_MAX);
-    display(state,input,frame);
+    display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
     require(light(frame,beam_node)==0&&light(frame,pool_node)==0,"The lights come up with the entrance");
     input.elapsed=16;
     unsigned previous=0;
     for(unsigned step=0;step<30;++step) {
-        display(state,input,frame);
+        display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         require(light(frame,pool_node)>=previous,"The lights come up steadily");
         previous=light(frame,pool_node);
     }
@@ -226,7 +226,7 @@ static void spotlight_checks() {
     input.held_notes=1;++input.note_serial;
     bool swayed=false;
     for(unsigned step=0;step<40;++step) {
-        display(state,input,frame);
+        display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         if(frame.nodes[head_fill_node].x!=240*1024)swayed=true;
         require(frame.nodes[beam_node].x==240*1024&&frame.nodes[pool_node].x==240*1024,"A spotlight does not sway with its singer");
     }
@@ -256,9 +256,9 @@ int main() {
     for(unsigned rate=0;rate<3;++rate) {
         DisplayState state={};troupe::Frame frame={};display_reset(state);
         opxy::draw::Input input=controls(2,0,0,0);
-        display(state,input,frame);
+        display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         input.slots[1]=voice_word(6);input.elapsed=slices[rate];
-        for(int time=0;time<96;time+=slices[rate])display(state,input,frame);
+        for(int time=0;time<96;time+=slices[rate])display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         positions_after[rate]=state.turn_position;
     }
     require(positions_after[0]==positions_after[1]&&positions_after[1]==positions_after[2],
@@ -269,9 +269,9 @@ int main() {
     for(unsigned run=0;run<64;++run) {
         DisplayState state={};troupe::Frame frame={};display_reset(state);
         opxy::draw::Input input=controls(run%10,INT_MAX/2,INT_MAX/2,INT_MAX);
-        display(state,input,frame);
+        display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         input.elapsed=102;
-        for(unsigned i=0;i<8;++i)display(state,input,frame);
+        for(unsigned i=0;i<8;++i)display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         unsigned place=run%10;
         for(unsigned step=0;step<240;++step) {
             random=random*1664525u+1013904223u;
@@ -281,7 +281,7 @@ int main() {
             input.elapsed=static_cast<int>(4+(random>>28));
             if(step==60){input.held_notes=3;++input.note_serial;}
             if(step==180){input.held_notes=0;++input.note_off_serial;}
-            display(state,input,frame);
+            display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
             require(opxy::draw::valid(frame),"Scrubbed frames satisfy the drawing contract");
             const Stage now=stage(frame);
             require(now.shown>=4&&now.shown<=5,"Scrubbing keeps five figures on stage");
@@ -292,7 +292,7 @@ int main() {
             ++scrubbed;
         }
         input.elapsed=16;
-        for(unsigned step=0;step<60;++step)display(state,input,frame);
+        for(unsigned step=0;step<60;++step)display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         require(same(frame,resting(place,INT_MAX/2,INT_MAX/2,INT_MAX)),"Scrubbing ends on the selected voice at rest");
     }
     if(fingerprint!=0xc606d62fu){std::fprintf(stderr,"FAIL: carousel motion fingerprint is %08x\n",fingerprint);return 1;}
@@ -301,12 +301,12 @@ int main() {
     for(unsigned mode=0;mode<2;++mode) {
         DisplayState state={};troupe::Frame frame={};display_reset(state);
         opxy::draw::Input input=controls(1,INT_MAX/2,INT_MAX/2,0);
-        display(state,input,frame);
+        display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         input.elapsed=102;
-        for(unsigned i=0;i<8;++i)display(state,input,frame);
+        for(unsigned i=0;i<8;++i)display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         input.slots[1]=voice_word(7);input.elapsed=8;
         if(mode==0)input.reduced_motion=1;else input.track=5;
-        display(state,input,frame);
+        display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
         require(state.turn_velocity==0&&state.turn_position==static_cast<int>(ring_place[voice_order[7]])<<20,
                 "Reduced motion and a new track show the selected voice without travel");
         const Stage now=stage(frame);
@@ -316,10 +316,10 @@ int main() {
     {
         DisplayState state={};troupe::Frame frame={};display_reset(state);
         opxy::draw::Input input=controls(5,INT_MAX/2,INT_MAX,INT_MAX);
-        display(state,input,frame);input.elapsed=16;
+        display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);input.elapsed=16;
         while(state.startup_age<startup_end) {
             const troupe::Frame last=frame;
-            display(state,input,frame);
+            display(state,opxy::SynthScreenInput{input, false, {}, {}, {}},frame);
             if(state.startup_age<startup_end)require(redrawn(frame,last)<=20,"A step of the entrance redraws at most twenty parts");
         }
     }

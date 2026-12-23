@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/draw.hpp>
+#include <opxy/ui/Drawing.hpp>
 #include "voice_types.h"
 namespace troupe {
 // SDK drawing frame: mutable outlines, points, nodes, text slots, palette entries.

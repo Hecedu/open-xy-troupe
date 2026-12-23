@@ -4,8 +4,8 @@
 #include "expression.h"
 #include "choir.h"
 #include "breath.h"
-#include <opxy/q31.hpp>
-#include <opxy/q15.hpp>
+#include <opxy/math/Q31.hpp>
+#include <opxy/math/Q15.hpp>
 namespace troupe {
 using opxy::u32;
 using opxy::i32;

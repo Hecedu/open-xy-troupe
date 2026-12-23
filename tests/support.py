@@ -17,7 +17,7 @@ def run_cpp(name, sanitize=False):
     with tempfile.TemporaryDirectory(prefix='troupe-test-') as scratch:
         binary = Path(scratch) / (name + ('.exe' if os.name == 'nt' else ''))
         flags = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all'] if sanitize else []
-        subprocess.run([compiler, '-std=c++17', '-O2', '-Wall', '-Werror', *flags,
+        subprocess.run([compiler, '-std=c++17', '-DOPXY_SDK_V2=1', '-O2', '-Wall', '-Werror', *flags,
                         '-I' + str(SDK / 'sdk/include'), '-I' + str(MACHINE),
                         str(MACHINE / 'tests' / (name + '.cpp')), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)

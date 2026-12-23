@@ -1,6 +1,6 @@
 #pragma once
-#include <opxy/audio.hpp>
-#include <opxy/lease_pool.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
+#include <opxy/system/LeasePool.hpp>
 #include "voice_types.h"
 namespace troupe {
 const unsigned max_singers=1, active_notes=24;

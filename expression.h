@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/audio.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
 namespace troupe {
 struct CharacterExpression {
     opxy::u32 attack_step, vibrato_delay, vibrato_fade_step, vibrato_rate;

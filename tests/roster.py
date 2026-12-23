@@ -25,7 +25,7 @@ def main():
     require([p['id'] for p in definition['parameters']] == ['vowel', 'register', 'ensemble', 'breath'],
             'Published parameter IDs and order')
     require([p['default'] for p in definition['parameters']] == [.5, .55, .45, .5], 'Published defaults')
-    require(definition['parameters'][1]['mapping']['labels'] == labels, 'Requested paired logical order')
+    require([choice['label'] for choice in definition['parameters'][1]['mapping']['labels']] == labels, 'Requested paired logical order')
     for index, name in enumerate(labels):
         require(int(definition['presets'][name]['register'] * 10) == index, 'Numbered presets select their own character')
     for name in ('Low Oo', 'Solo Ah'):
