@@ -6,6 +6,8 @@ complementary voices. Five animated singers follow your performance on screen.
 The voices are synthesized from authored harmonic spectra; no recorded singers
 or stock firmware are included.
 
+![Troupe 1.1.0's screen: voice 6 singing under the centre spotlight, with four cast members lit beside it](docs/media/troupe.png)
+
 ## Demo
 
 [![Watch the 30-second Troupe demo](docs/media/troupe-demo.jpg)](docs/media/troupe-demo.mp4?raw=true)
@@ -46,6 +48,10 @@ delayed eye closure; the last release returns the pose to rest independently of
 the audio tail. Selecting a page or another track starts a 300 ms center-out
 entrance when the SDK supplies display activation resets. Reduced motion places
 the carousel and the formation immediately and removes sway.
+
+![Four Troupe screens: voice 6 alone with Cast at 0, then voices 1, 7 and 9 with Cast at 90](docs/media/troupe-voices.png)
+
+Screens are from the 1.1.0 web preview; the OP-XY uses its own font.
 
 ## What is new in 1.1.0
 
