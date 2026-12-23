@@ -13,8 +13,9 @@
         "maximum": 1
       },
       "slot": 0,
-      "unit": "none",
-      "caption": "stock00to99"
+      "unit": "percent",
+      "caption": "value",
+      "precision": 1
     },
     {
       "id": "register",
@@ -79,8 +80,9 @@
         "maximum": 1
       },
       "slot": 2,
-      "unit": "none",
-      "caption": "stock00to99"
+      "unit": "percent",
+      "caption": "value",
+      "precision": 1
     },
     {
       "id": "breath",
@@ -92,8 +94,9 @@
         "maximum": 1
       },
       "slot": 3,
-      "unit": "none",
-      "caption": "stock00to99"
+      "unit": "percent",
+      "caption": "value",
+      "precision": 1
     }
   ],
   "presets": {
