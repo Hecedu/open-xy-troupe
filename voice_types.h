@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/audio.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
 namespace troupe {
 const unsigned voice_count=10;
 // Female/male pairs: young, bright/light, adult, textured, opera.

@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/audio.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
 #include <opxy/file_bank.hpp>
 namespace troupe {
 OPXY_FILE_BANK_WORDS(cast_words, 162401)={

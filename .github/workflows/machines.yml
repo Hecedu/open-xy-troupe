@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  # Public Open-XY staging, SDK API 1.47.
+  # Public Open-XY staging, SDK 2.
   OPEN_XY_REF: e7097bbcaa525cb4422cd9380c1b9857d55a7843
 jobs:
   machine:

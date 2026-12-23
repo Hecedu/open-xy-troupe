@@ -1,3 +1,4 @@
+#include <opxy/ui/MachineScreen.hpp>
 #include "display.h"
 #include "core.h"
 #include "sine.h"
@@ -84,39 +85,39 @@ inline void display_reset(DisplayState& state) {
     state.startup_track=state.startup_initialized=0; state.startup_age=0;
     state.settled_age=0;
 }
-inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& frame) {
+inline void display(DisplayState& state,const opxy::SynthScreenInput& input,Frame& frame) {
     using namespace opxy::draw;
-    const i32 elapsed=clamp(input.elapsed,0,102);
-    if(!state.startup_initialized||state.startup_track!=input.track) {
-        state.startup_initialized=1; state.startup_track=input.track; state.startup_age=0;
+    const i32 elapsed=clamp(input.elapsed(),0,102);
+    if(!state.startup_initialized||state.startup_track!=input.track().firmwareIndex()) {
+        state.startup_initialized=1; state.startup_track=input.track().firmwareIndex(); state.startup_age=0;
     } else state.startup_age=clamp(state.startup_age+elapsed,0,startup_end);
-    if(input.reduced_motion) state.startup_age=startup_end;
-    const bool snapshot=!state.notes.initialized||state.notes.track!=input.track;
+    if(input.reducedMotion()) state.startup_age=startup_end;
+    const bool snapshot=!state.notes.initialized||state.notes.track!=input.track().firmwareIndex();
     const auto events=state.notes.update(input);
-    const bool singing=input.track<8&&input.held_notes<=128&&input.held_notes!=0;
+    const bool singing=input.track().firmwareIndex()<8&&input.heldNotes().valueOr(opxy::draw::notes_unavailable)<=128&&input.heldNotes().valueOr(opxy::draw::notes_unavailable)!=0;
     // Short arpeggiator gates never close the eyes. Chord changes do not
     // restart the delay while at least one note remains continuously held.
     if(snapshot||!singing||events.hold_started) state.eye_hold_age=0;
     else state.eye_hold_age=clamp(state.eye_hold_age+elapsed,0,eye_hold_delay);
     const bool eyes_closed=singing&&state.eye_hold_age>=eye_hold_delay;
-    if(snapshot||!singing||input.reduced_motion) state.pulse_age=idle_age;
+    if(snapshot||!singing||input.reducedMotion()) state.pulse_age=idle_age;
     else {
         state.pulse_age=clamp(state.pulse_age+elapsed,0,idle_age);
-        if(events.hold_started||input.note_on_serial!=state.previous_event) state.pulse_age=0;
+        if(events.hold_started||input.noteSerial()!=state.previous_event) state.pulse_age=0;
     }
-    state.previous_event=input.note_on_serial;
+    state.previous_event=input.noteSerial();
     if(snapshot||events.hold_started||events.hold_ended) state.phase=0;
-    if(singing&&!input.reduced_motion) state.phase+=static_cast<u32>(elapsed);
+    if(singing&&!input.reducedMotion()) state.phase+=static_cast<u32>(elapsed);
     else state.phase=0;
-    const i32 vowel=clamp(input.slots[0],0,2147483647)/65536;
-    update_turn(state,voice_type(input.slots[1]),input.track,elapsed,input.reduced_motion!=0);
+    const i32 vowel=clamp(input.slots()[0],0,2147483647)/65536;
+    update_turn(state,voice_type(input.slots()[1]),input.track().firmwareIndex(),elapsed,input.reducedMotion()!=0);
     const bool travelling=state.startup_age<startup_end||state.turn_velocity!=0||
-                          state.turn_position!=static_cast<i32>(ring_place[voice_type(input.slots[1])])*turn_step;
-    state.settled_age=travelling?0:input.reduced_motion?lights_duration:clamp(state.settled_age+elapsed,0,lights_duration);
-    const i32 ensemble=input.slots[2]>=2147418112?32768:clamp(input.slots[2],0,2147483647)/65536;
-    const i32 vocal_effort=effort_value(input.slots[3]);
+                          state.turn_position!=static_cast<i32>(ring_place[voice_type(input.slots()[1])])*turn_step;
+    state.settled_age=travelling?0:input.reducedMotion()?lights_duration:clamp(state.settled_age+elapsed,0,lights_duration);
+    const i32 ensemble=input.slots()[2]>=2147418112?32768:clamp(input.slots()[2],0,2147483647)/65536;
+    const i32 vocal_effort=effort_value(input.slots()[3]);
     const u32 mouth_shape=static_cast<u32>((vowel*(mouth_steps-1)+16384)/32768);
-    place(frame,background_node,0,0,unit,0,keep);
+    place(frame,background_node,0,0,unit,0,opxy::draw::Paint::keep);
     // The nearest ring place and how far the ring stands from it, within half a step.
     const i32 nearest=(state.turn_position+turn_step/2)>>20;
     const i32 offset=state.turn_position-nearest*turn_step;
@@ -137,9 +138,9 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
         const u32 pool_shade=static_cast<u32>((lit*spot_pool+16384)/32768);
         const i32 spot_x=240*unit+(slot<0?-arc_x[2*wing]:arc_x[2*wing]), floor=arc_y[2*wing];
         const i32 spot_scale=(floor-spot_top*unit)/spot_height;
-        if(beam_shade)place(frame,beam_node+s,spot_x,floor,spot_scale,beam_shade,fill_and_stroke);
+        if(beam_shade)place(frame,beam_node+s,spot_x,floor,spot_scale,beam_shade,opxy::draw::Paint::fill_and_stroke);
         else hide(frame,beam_node+s);
-        if(pool_shade)place(frame,pool_node+s,spot_x,floor,spot_scale,pool_shade,fill_and_stroke);
+        if(pool_shade)place(frame,pool_node+s,spot_x,floor,spot_scale,pool_shade,opxy::draw::Paint::fill_and_stroke);
         else hide(frame,pool_node+s);
         const u32 type=ring_type[static_cast<u32>(nearest+slot+static_cast<i32>(voice_count))%voice_count];
         const i32 place_q10=slot*unit-(offset>>10);
@@ -165,7 +166,7 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
         const i32 x=240*unit+(place_q10<0?-reach:reach);
         const i32 scale=1408+(ground-132*unit)*512/(72*unit);
         const i32 age=state.pulse_age-stagger[s];
-        const bool moving=singing&&!input.reduced_motion&&weight>0;
+        const bool moving=singing&&!input.reducedMotion()&&weight>0;
         const i32 pulse=!moving||age<0||age>420?0:(420-age)*1024/420;
         // 1.5 Hz horizontal sway, with a 125 ms smoothstep entrance.
         // Every part shares this pose; Y, scale and rotation stay fixed.
@@ -186,32 +187,32 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
         const u32 fills=body_fill_node+s*voice_count;
         for(u32 look=0;look<voice_count;++look) {
             if(look==type&&shade) {
-                place(frame,fills+look,px,py,scale,shade,stroke);
-                place(frame,bodies+look,px,py,scale,shade,stroke);
+                place(frame,fills+look,px,py,scale,shade,opxy::draw::Paint::stroke);
+                place(frame,bodies+look,px,py,scale,shade,opxy::draw::Paint::stroke);
             } else { hide(frame,fills+look); hide(frame,bodies+look); }
         }
         // Only a light shows through a neck, so its fill waits with the lights.
-        if(shade&&!travelling)place(frame,head_fill_node+s,px,py,scale,0,keep);
+        if(shade&&!travelling)place(frame,head_fill_node+s,px,py,scale,0,opxy::draw::Paint::keep);
         else hide(frame,head_fill_node+s);
         const u32 mouth_shade=(static_cast<u32>(2+weight*13/32768)*fade+unit/2)/unit;
         for(u32 shape=0;shape<mouth_steps;++shape) {
             if(shape==mouth_shape)
-                place(frame,mouths+shape,px,py-10*scale,scale,mouth_shade,stroke);
+                place(frame,mouths+shape,px,py-10*scale,scale,mouth_shade,opxy::draw::Paint::stroke);
             else hide(frame,mouths+shape);
         }
         const u32 eye_shade=(static_cast<u32>(2+weight*11/32768)*fade+unit/2)/unit;
         if(eyes_closed) {
             hide(frame,open_eyes_node+s);
-            place(frame,closed_eyes_node+s,px,py,scale,eye_shade,stroke);
+            place(frame,closed_eyes_node+s,px,py,scale,eye_shade,opxy::draw::Paint::stroke);
         } else {
-            place(frame,open_eyes_node+s,px,py,scale,eye_shade,fill_and_stroke);
+            place(frame,open_eyes_node+s,px,py,scale,eye_shade,opxy::draw::Paint::fill_and_stroke);
             hide(frame,closed_eyes_node+s);
         }
         if(vocal_effort<128||weight==0||travelling) hide(frame,projection_node+s);
         else {
             const i32 flicker=moving?(smooth_sine(phase+16384)+32768)/16384:0;
             const i32 glow=clamp((vocal_effort*weight/32768)*(5+flicker)/32768+pulse/256,0,10);
-            place(frame,projection_node+s,px,py,scale,(static_cast<u32>(glow)*fade+unit/2)/unit,stroke);
+            place(frame,projection_node+s,px,py,scale,(static_cast<u32>(glow)*fade+unit/2)/unit,opxy::draw::Paint::stroke);
         }
     }
 }

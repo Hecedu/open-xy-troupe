@@ -113,7 +113,7 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
     const i32 ensemble=input.slots[2]>=2147418112?32768:clamp(input.slots[2],0,2147483647)/65536;
     const i32 vocal_effort=effort_value(input.slots[3]);
     const u32 mouth_shape=static_cast<u32>((vowel*(mouth_steps-1)+16384)/32768);
-    place(frame,background_node,0,0,unit,0,keep);
+    place(frame,background_node,0,0,unit,0,opxy::draw::Paint::keep);
     for(u32 s=0;s<display_singers;++s){
         const i32 weight=s==0?32768:ensemble;
         const i32 slot=positions[s], distance=slot<2?2-slot:slot-2;
@@ -143,29 +143,29 @@ inline void display(DisplayState& state,const opxy::draw::Input& input,Frame& fr
         for(u32 look=0;look<voice_count;++look) {
             const u32 body=body_node+s*voice_count+look;
             const u32 body_shade=(shade*state.look_weights[cast_lead_for_body[look][s]]+unit/2)/unit;
-            if(body_shade)place(frame,body,px,py,scale,body_shade,stroke);
+            if(body_shade)place(frame,body,px,py,scale,body_shade,opxy::draw::Paint::stroke);
             else hide(frame,body);
         }
         // Keep the identical face outline solid while hair and clothing dissolve.
-        place(frame,face_node+s,px,py,scale,shade,stroke);
+        place(frame,face_node+s,px,py,scale,shade,opxy::draw::Paint::stroke);
         for(u32 shape=0;shape<mouth_steps;++shape) {
             const u32 mouth_node=s*mouth_steps+shape;
             if(shape==mouth_shape)
-                place(frame,mouth_node,px,py-10*scale,scale,static_cast<u32>(2+weight*13/32768),stroke);
+                place(frame,mouth_node,px,py-10*scale,scale,static_cast<u32>(2+weight*13/32768),opxy::draw::Paint::stroke);
             else hide(frame,mouth_node);
         }
         if(eyes_closed) {
             hide(frame,open_eyes_node+s);
-            place(frame,closed_eyes_node+s,px,py,scale,static_cast<u32>(2+weight*11/32768),stroke);
+            place(frame,closed_eyes_node+s,px,py,scale,static_cast<u32>(2+weight*11/32768),opxy::draw::Paint::stroke);
         } else {
-            place(frame,open_eyes_node+s,px,py,scale,static_cast<u32>(2+weight*11/32768),fill_and_stroke);
+            place(frame,open_eyes_node+s,px,py,scale,static_cast<u32>(2+weight*11/32768),opxy::draw::Paint::fill_and_stroke);
             hide(frame,closed_eyes_node+s);
         }
         if(vocal_effort<128||weight==0) hide(frame,projection_node+s);
         else {
             const i32 flicker=moving?(smooth_sine(phase+16384)+32768)/16384:0;
             const i32 shade=clamp((vocal_effort*weight/32768)*(5+flicker)/32768+pulse/256,0,10);
-            place(frame,projection_node+s,px,py,scale,static_cast<u32>(shade),stroke);
+            place(frame,projection_node+s,px,py,scale,static_cast<u32>(shade),opxy::draw::Paint::stroke);
         }
     }
 }

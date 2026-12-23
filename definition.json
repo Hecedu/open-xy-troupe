@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "troupe",
   "name": "Troupe",
   "parameters": [
@@ -12,7 +12,10 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 0,
+      "unit": "percent",
+      "caption": "value",
+      "precision": 1
     },
     {
       "id": "register",
@@ -21,19 +24,51 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "1",
-          "2",
-          "3",
-          "4",
-          "5",
-          "6",
-          "7",
-          "8",
-          "9",
-          "10"
+          {
+            "id": "choice0",
+            "label": "1"
+          },
+          {
+            "id": "choice1",
+            "label": "2"
+          },
+          {
+            "id": "choice2",
+            "label": "3"
+          },
+          {
+            "id": "choice3",
+            "label": "4"
+          },
+          {
+            "id": "choice4",
+            "label": "5"
+          },
+          {
+            "id": "choice5",
+            "label": "6"
+          },
+          {
+            "id": "choice6",
+            "label": "7"
+          },
+          {
+            "id": "choice7",
+            "label": "8"
+          },
+          {
+            "id": "choice8",
+            "label": "9"
+          },
+          {
+            "id": "choice9",
+            "label": "10"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 1,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "ensemble",
@@ -44,7 +79,10 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 2,
+      "unit": "percent",
+      "caption": "value",
+      "precision": 1
     },
     {
       "id": "breath",
@@ -55,7 +93,10 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 3,
+      "unit": "percent",
+      "caption": "value",
+      "precision": 1
     }
   ],
   "presets": {
@@ -138,7 +179,11 @@
     "voiceCapacity": 256,
     "sharedBytes": 51192,
     "outputPeakQ31": 805306368,
-    "trackStage": {"stateBytes": 2232, "stateAlignment": 4, "tailFrames": 1024},
+    "trackStage": {
+      "stateBytes": 2232,
+      "stateAlignment": 4,
+      "tailFrames": 1024
+    },
     "display": {
       "stateBytes": 64,
       "stateAlignment": 4,
@@ -148,5 +193,41 @@
       "palette": 16,
       "texts": 0
     }
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "vowel",
+        false,
+        []
+      ],
+      [
+        "register",
+        false,
+        [
+          "choice0",
+          "choice1",
+          "choice2",
+          "choice3",
+          "choice4",
+          "choice5",
+          "choice6",
+          "choice7",
+          "choice8",
+          "choice9"
+        ]
+      ],
+      [
+        "ensemble",
+        false,
+        []
+      ],
+      [
+        "breath",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

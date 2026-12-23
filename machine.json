@@ -2,5 +2,5 @@
   "schema": 1,
   "kind": "synth",
   "description": "Ten-character vocal ensemble whose waves are rebuilt from stored harmonic spectra, with bounded rendering and 24 active note states.",
-  "sdk": "1.24"
+  "sdk": "^2.0"
 }
